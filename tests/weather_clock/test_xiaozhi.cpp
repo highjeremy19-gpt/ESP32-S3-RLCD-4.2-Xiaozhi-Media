@@ -76,7 +76,7 @@ int main() {
 
     // 6. MCP JSON-RPC handling
     {
-        struct Mock { int vol = 70; char city[32]{}; } mock;
+        struct Mock { int vol = 70; char city[96]{}; } mock;
         XiaozhiMcpHost host{};
         host.user = &mock;
         host.get_status = [](void *u) {
@@ -88,7 +88,7 @@ int main() {
             return true;
         };
         host.set_city = [](void *u, const char *c, char *rep, size_t cap) {
-            std::snprintf(static_cast<Mock *>(u)->city, 32, "%s", c);
+            std::snprintf(static_cast<Mock *>(u)->city, 96, "%s", c);
             std::snprintf(rep, cap, "{\"city\":\"%s\"}", c);
             return true;
         };
@@ -100,6 +100,9 @@ int main() {
         assert(has_reply && std::strstr(reply, "self.pomodoro") && std::strstr(reply, "self.music"));
         assert(std::strstr(reply, "self.weather.get_current"));
         assert(std::strstr(reply, "self.radio"));
+        const char *city_call=R"({"type":"mcp","payload":{"id":31,"method":"tools/call","params":{"name":"self.weather.set_city","arguments":{"city":"呼和浩特市,内蒙古自治区"}}}})";
+        assert(xiaozhi_handle_mcp_message(city_call,std::strlen(city_call),"s1",host,reply,sizeof(reply),has_reply));
+        assert(has_reply && !std::strcmp(mock.city,"呼和浩特市,内蒙古自治区") && std::strstr(reply,"\"isError\":false"));
         host.radio = [](void *, const char *action, const char *query, char *out, size_t cap) {
             std::snprintf(out,cap,"radio:%s:%s",action,query); return true;
         };

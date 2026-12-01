@@ -1,5 +1,6 @@
 // Exercise the production UI adapter with deterministic radio/HTTP/time services.
 #include "weather_core.h"
+#include "weather_cache.h"
 #include "weather_wallpaper_policy.h"
 #include <atomic>
 #include <algorithm>
@@ -30,6 +31,7 @@ bool os_screensaver_active(){return wallpaper;}
 int wp_get_program(){return WP_PROG_WEATHER;}
 bool ensure_model(){return true;}
 bool svc_time_is_valid(){return true;}
+bool accept_weather(const Weather &weather,unsigned){model->weather=weather;model->weather_at=std::time(nullptr);changed=true;return true;}
 bool svc_time_gps_fresh(){return false;}
 void svc_time_ntp_status(uint32_t *,long *at){*at=sync_at;}
 void svc_time_ntp_sync(){++syncs;clock_state=TIME_SYNCING;}
@@ -97,6 +99,19 @@ int main() {
     weather_wallpaper_background_tick(1000);assert(requests==0);
     ++location_generation;weather_wallpaper_background_tick(2000);assert(requests==1);
 
+    reset(); // Restored weather one hour old keeps the original two-hour deadline.
+    wallpaper=false;page=OS_PAGE_MAIN;storage.weather_at-=3600;
+    weather_wallpaper_background_tick(1000);assert(requests==0);
+    weather_wallpaper_background_tick(3600999);assert(requests==0);
+    connected=false;weather_wallpaper_background_tick(3601000);assert(requests==0);
+    connected=true;weather_wallpaper_background_tick(3602000);assert(requests==1);
+
+    reset(); // Wallpaper weather and time stay on six-hour deadlines.
+    weather_wallpaper_background_tick(1000);assert(requests==0);
+    weather_wallpaper_background_tick(1000+WeatherRefreshPeriod);assert(requests==0 && syncs==0);
+    weather_wallpaper_background_tick(999+WallpaperRefresh::Period);assert(requests==0 && syncs==0);
+    weather_wallpaper_background_tick(1000+WallpaperRefresh::Period);assert(requests==1 && syncs==1);
+
     reset();weather_wallpaper_background_tick(1000);
     active=true; // Wallpaper over the weather app must not depend on its stopped worker.
     assert(!hold && requests==0 && syncs==0);
@@ -141,5 +156,5 @@ int main() {
     std::strcpy(owned_url,"foreground");std::strcpy(request_url,owned_url);http_state=NETC_DONE;
     weather_wallpaper_background_tick(1000);
     assert(parse_pending && resets==1 && !http_owned);
-    std::puts("weather runtime: home two-hour/retry/city/redirection and wallpaper six-hour/ownership PASS");
+    std::puts("weather runtime: two-hour home, six-hour wallpaper, offline/retry/city/ownership PASS");
 }

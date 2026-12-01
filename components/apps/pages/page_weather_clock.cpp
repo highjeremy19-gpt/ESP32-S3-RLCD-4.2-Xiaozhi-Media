@@ -8,6 +8,8 @@ extern "C" {
 #include "svc_rtc.h"
 }
 #include "weather_clock/weather_core.h"
+#include "weather_clock/weather_city.h"
+#include "weather_clock/weather_cache.h"
 #include "weather_clock/weather_power_policy.h"
 #include "weather_clock/weather_view.h"
 #include "weather_clock/weather_wallpaper_view.h"
@@ -45,11 +47,13 @@ char *body;
 char owned_url[384];
 size_t body_length;
 bool discard_response;
-uint32_t next_fetch;
+std::atomic<uint32_t> next_fetch{0};
 unsigned requested_generation;
 unsigned observed_generation;
 float latitude,longitude;bool location_valid;
 bool time_sync_pending=false;
+bool config_loaded=false;
+std::atomic<bool> weather_cache_pending{false};
 std::atomic<int> sound_to_save{-1};
 std::atomic<int> cached_battery{-1};
 std::atomic<bool> cached_time_valid{false};
@@ -145,13 +149,50 @@ void set_location(float lat,float lon,const char *name) {
     }
     save_location();++location_generation;refresh=true;changed=true;
 }
+// Called only on an internal-RAM stack after a successful response, never by
+// wallpaper rendering. NVS replaces one compact blob and retains it on failure.
+void save_weather_cache() {
+    if(!weather_cache_pending.exchange(false))return;
+    WeatherCache cache;
+    {Guard lock;
+        if(!location_valid || !model->weather.valid)return;
+        cache=make_weather_cache(*model,int32_t(std::lround(latitude*1000000)),
+                                int32_t(std::lround(longitude*1000000)));
+    }
+    nvs_handle_t h;
+    esp_err_t error=svc_nvs_open(ConfigNamespace,NVS_READWRITE,&h);
+    if(error==ESP_OK) {
+        error=svc_nvs_set_blob(h,"weather_cache",&cache,sizeof(cache));
+        if(error==ESP_OK)error=svc_nvs_commit(h);
+        svc_nvs_close(h);
+    }
+    if(error!=ESP_OK)ESP_LOGW("WEATHER_CLOCK","weather cache save failed: %s",esp_err_to_name(error));
+}
+bool accept_weather(const Weather &weather,unsigned generation) {
+    Guard lock;
+    if(location_generation!=generation)return false;
+    model->weather=weather;
+    model->weather_at=svc_time_is_valid()?std::time(nullptr):0;
+    std::strcpy(model->status,"天气已更新 · Open-Meteo");
+    weather_cache_pending=true;changed=true;
+    return true;
+}
 void load_config() {
+    if(config_loaded)return;
+    config_loaded=true;
     int32_t lat=svc_cfg_get_i32(ConfigNamespace,"lat",INT32_MAX),lon=svc_cfg_get_i32(ConfigNamespace,"lon",INT32_MAX);
     char city[32]{};nvs_handle_t h;size_t len=sizeof(city);
     if(svc_nvs_open(ConfigNamespace,NVS_READONLY,&h)==ESP_OK){svc_nvs_get_str(h,"city",city,&len);svc_nvs_close(h);}
     if(lat>=-90000000 && lat<=90000000 && lon>=-180000000 && lon<=180000000 && city[0]) {
         Guard lock;latitude=lat/1000000.f;longitude=lon/1000000.f;location_valid=true;
         std::snprintf(model->city,sizeof(model->city),"%s",city);
+        WeatherCache cache;size_t bytes=sizeof(cache);
+        if(svc_nvs_open(ConfigNamespace,NVS_READONLY,&h)==ESP_OK) {
+            if(svc_nvs_get_blob(h,"weather_cache",&cache,&bytes)==ESP_OK &&
+               restore_weather_cache(cache,bytes,lat,lon,*model))
+                std::strcpy(model->status,"已恢复上次天气缓存");
+            svc_nvs_close(h);
+        }
         ++location_generation;
     }
 }
@@ -183,12 +224,12 @@ void worker(void *) {
             static Weather result;
             result={};
             bool ok=parse_weather(body,body_length,result);
-            {Guard lock;
-                if(location_generation==requested_generation) {
-                    if(ok){model->weather=result;model->weather_at=std::time(nullptr);std::strcpy(model->status,"天气已更新 · Open-Meteo");}
-                    else std::strcpy(model->status,"天气数据无效，保留上次结果");
-                }
+            if(location_generation==requested_generation) {
+                if(ok)ok=accept_weather(result,requested_generation);
+                else status("天气数据无效，保留上次结果");
             }
+            next_fetch=os_millis()+(ok?WeatherRefreshPeriod:60000u);
+            save_weather_cache();
             changed=true;parse_pending=false;
         }
         if(active && !os_screensaver_active() && wifi_manager_is_connected() && !sync_requested){svc_time_ntp_sync();sync_requested=true;}
@@ -223,6 +264,7 @@ bool ensure_model() {
     if(!location_valid)load_config();
     return true;
 }
+#include "weather_clock/weather_city_runtime.inc"
 #include "weather_clock/weather_wallpaper_runtime.inc"
 
 void background_tick() {
@@ -263,7 +305,8 @@ void background_tick() {
         }
     }
     process_chime_and_sound();
-    weather_wallpaper_background_tick(tick_ms);
+    if(!city_lookup_tick())weather_wallpaper_background_tick(tick_ms);
+    save_weather_cache();
 }
 
 void time_sync_start(ui_ctx_t *ctx) {
@@ -394,7 +437,7 @@ void tick(ui_ctx_t *ctx) {
     if(!model)return;
     unsigned generation=location_generation.load();
     if(!active) {
-        if(!worker_running && !http_owned && body){heap_caps_free(body);body=nullptr;}
+        if(!worker_running && !http_owned && !city_lookup.owned && body){heap_caps_free(body);body=nullptr;}
         return;
     }
     if(os_screensaver_active())return;
@@ -417,7 +460,7 @@ void tick(ui_ctx_t *ctx) {
                 if(n>0 && size_t(n)<sizeof(url) && netc_start(&req)) {
                     std::strcpy(owned_url,url);
                     http_owned=true;discard_response=false;requested_generation=generation;
-                    next_fetch=os_millis()+15*60*1000;Guard lock;model->loading=true;
+                    next_fetch=os_millis()+WeatherRefreshPeriod;Guard lock;model->loading=true;
                 } else {
                     // netc_start may reserve the slot then fail to create its task.
                     if(netc_state()==NETC_ERR && !std::strcmp(netc_url(),url))netc_reset();
@@ -466,8 +509,14 @@ void enter(ui_ctx_t *ctx) {
         model->page=Page(svc_cfg_get_u8(ConfigNamespace,"page",0)%int(Page::Count));
     }
     load_sound_settings();
+    if(!location_valid)load_config();
+    {Guard lock;
+        next_fetch=os_millis()+weather_refresh_remaining(std::time(nullptr),model->weather_at,
+                                                         svc_time_is_valid(),model->weather.valid);
+        observed_generation=location_generation.load();
+    }
     pending_sound=-1;time_sync_pending=false;
-    active=true;changed=true;refresh=true;ensure_worker();ctx->needs_redraw=true;
+    active=true;changed=true;ensure_worker();ctx->needs_redraw=true;
 }
 void leave(ui_ctx_t *) {
     active=false;time_sync_pending=false;pending_sound=-1;
@@ -643,16 +692,20 @@ extern "C" bool weather_clock_get_weather_mcp(char *reply, size_t capacity) {
                                    cached_time_valid.load(),reply,capacity);
 }
 extern "C" bool weather_clock_set_city_mcp(const char *city, char *reply, size_t reply_cap) {
-    if(!city || !city[0])return false;
+    if(!city || !city[0] || !model || !model_mutex)return false;
     for(int i=0;i<int(sizeof(Cities)/sizeof(Cities[0]));++i) {
         if(xiaozhi_city_matches(city,Cities[i].name)) {
+            cancel_city_lookup();
             location_request.store(i,std::memory_order_release);
-            if(reply && reply_cap)std::snprintf(reply,reply_cap,"{\"city\":\"%s\"}",Cities[i].name);
+            if(reply && reply_cap)std::snprintf(reply,reply_cap,"城市切换已排队；请读取天气缓存确认实际城市。");
             return true;
         }
     }
-    if(reply && reply_cap)std::snprintf(reply,reply_cap,"暂不支持城市: %s",city);
-    return false;
+    bool queued=queue_city_lookup(city);
+    if(reply && reply_cap)std::snprintf(reply,reply_cap,queued?
+        "城市查询已排队，尚未完成设置；请稍后读取天气缓存确认城市，未找到或重名时需补充市县全名及省份。":
+        "城市名称无效或天气服务尚未准备好");
+    return queued;
 }
 extern "C" void weather_clock_flush_mcp_city(void) {
     int req=location_request.exchange(-1,std::memory_order_acq_rel);
@@ -675,6 +728,12 @@ extern "C" bool weather_clock_get_home_weather(char *city, size_t capacity, Weat
     std::snprintf(city, capacity, "%s", model->city);
     *weather = model->weather;
     return weather->valid;
+}
+extern "C" void weather_clock_get_home_weather_update(char *label,size_t capacity) {
+    if(!label || !capacity)return;
+    if(!model || !model_mutex){std::snprintf(label,capacity,"天气尚未更新");return;}
+    Guard lock;
+    format_weather_update(label,capacity,model->weather.valid,wifi_manager_is_connected(),model->weather_at);
 }
 extern "C" void weather_clock_background_tick(void) {
     background_tick();

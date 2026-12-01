@@ -62,6 +62,8 @@ int main(int argc,char **argv) {
     m.weather.temperature=-42;m.weather.code=95;m.battery=100;
     std::strcpy(m.city,"很长的测试城市名称");
     save("wallpaper-status",~0u,~0u);
+    std::strcpy(m.city,"深圳");m.weather.temperature=24;m.weather.code=2;
+    save("wallpaper-offline-cache",0,0);
     m={};save("wallpaper-offline",0,0);
     std::puts("wallpaper: normal, status/extreme and offline frames PASS");
 }

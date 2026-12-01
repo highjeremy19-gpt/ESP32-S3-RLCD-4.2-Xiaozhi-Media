@@ -533,7 +533,7 @@ bool xiaozhi_handle_mcp_message(const char *json, size_t len,
             "\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
             "{\"name\":\"self.audio_speaker.set_volume\",\"description\":\"设置扬声器音量(0-100)\","
             "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"volume\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100}},\"required\":[\"volume\"]}},"
-            "{\"name\":\"self.weather.set_city\",\"description\":\"切换天气时钟城市\","
+            "{\"name\":\"self.weather.set_city\",\"description\":\"切换天气城市，支持列表外城市。用市县全名如佛山市，同名加英文逗号及省份如朝阳市,辽宁。异步排队，须读取天气缓存核对城市后再确认成功。\","
             "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}"
             ",{\"name\":\"self.pomodoro\",\"description\":\"控制本地后台番茄钟。start开始工作阶段，到时提醒并进入休息；cancel取消；status查询。只有工具成功才能告知已设置。重启不保留倒计时。\","
             "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"start\",\"cancel\",\"status\"]},\"duration_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":7200}},\"required\":[\"action\"]}}"
@@ -606,7 +606,7 @@ bool xiaozhi_handle_mcp_message(const char *json, size_t len,
             is_error = !host.get_weather || !host.get_weather(host.user, result_text, sizeof(result_text));
             if (is_error && !result_text[0]) std::snprintf(result_text, sizeof(result_text), "天气时钟数据不可用，请先打开天气时钟并同步天气");
         } else if (eq(tool_name, "self.weather.set_city")) {
-            char city[32]{};
+            char city[96]{};
             if (args >= 0 && doc->str(doc->field(args, "city"), city, sizeof(city)) &&
                 host.set_city && host.set_city(host.user, city, result_text, sizeof(result_text))) {
                 is_error = false;

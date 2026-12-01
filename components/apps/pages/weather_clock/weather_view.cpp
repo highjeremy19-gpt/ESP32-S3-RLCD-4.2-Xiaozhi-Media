@@ -1,4 +1,5 @@
 #include "weather_view.h"
+#include "weather_cache.h"
 #include "connection_status.h"
 #include "power_status.h"
 #include "vendor/clock_digits.h"
@@ -202,12 +203,18 @@ void header(const Painter &p,const Model &m) {
 }
 void outdoor(const Painter &p,const Model &m,int x,int y) {
     p.text(x+4,y,m.city,16,true,x+90);
-    p.text(x+100,y,m.weather.valid?condition(m.weather.code):"待联网",16,true,x+180);
+    p.text(x+100,y,m.weather.valid?(!m.online?"离线缓存":condition(m.weather.code)):"待联网",16,true,x+180);
     p.weather_icon(x+5,y+24,44,m.weather.valid?m.weather.code:-1);
     temperature(p,x+57,y+28,122,36,m.weather.valid,m.weather.temperature);
     char hi[12],lo[12];value(hi,sizeof(hi),m.weather.valid,m.weather.daily[0].high,"C");value(lo,sizeof(lo),m.weather.valid,m.weather.daily[0].low,"C");
-    p.arrow(x+8,y+79,1);p.text(x+27,y+76,hi,20);
-    p.arrow(x+94,y+79,-1);p.text(x+113,y+76,lo,20);
+    if(m.weather.valid && !m.online) {
+        char updated[80];
+        format_weather_update(updated,sizeof(updated),true,true,m.weather_at);
+        p.text(x+4,y+76,updated,16,true,x+180);
+    } else {
+        p.arrow(x+8,y+79,1);p.text(x+27,y+76,hi,20);
+        p.arrow(x+94,y+79,-1);p.text(x+113,y+76,lo,20);
+    }
 }
 void indoor_compact(const Painter &p,const Model &m,int x,int y,bool black=true) {
     p.center(x+84,y,"室内温湿度",16,black);

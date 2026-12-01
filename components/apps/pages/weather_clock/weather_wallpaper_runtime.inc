@@ -6,7 +6,7 @@ struct WallpaperNetwork {
     uint32_t started{};
 } wallpaper_network;
 struct HomeWeatherNetwork {
-    static constexpr uint32_t Period=2u*60*60*1000;
+    static constexpr uint32_t Period=WeatherRefreshPeriod;
     uint32_t next{};
     int64_t stamp{};
     unsigned generation{};
@@ -30,7 +30,7 @@ bool start_weather_request(uint32_t tick_ms,unsigned generation) {
     netc_req_t req{};req.url=url;req.timeout_ms=12000;req.body=body;req.body_cap=16384;
     if(n>0 && size_t(n)<sizeof(url) && netc_start(&req)) {
         std::strcpy(owned_url,url);http_owned=true;discard_response=false;
-        requested_generation=generation;next_fetch=tick_ms+15*60*1000;
+        requested_generation=generation;next_fetch=tick_ms+WeatherRefreshPeriod;
         {Guard lock;model->loading=true;}return true;
     }
     if(netc_state()==NETC_ERR && !std::strcmp(netc_url(),url))netc_reset();
@@ -59,9 +59,7 @@ void weather_wallpaper_background_tick(uint32_t tick_ms) {
         bool forced=refresh.exchange(false);
         bool city_changed=home.initialized && generation!=home.generation;
         if(!home.initialized || home.stamp!=weather_at || city_changed || forced) {
-            uint32_t age=wallpaper_age(now,weather_at,valid);
-            uint32_t remaining=weather_valid && age<HomeWeatherNetwork::Period/1000
-                ?HomeWeatherNetwork::Period-age*1000:0;
+            uint32_t remaining=weather_refresh_remaining(now,weather_at,valid,weather_valid);
             home.next=tick_ms+((city_changed || forced)?0:remaining);
             home.stamp=weather_at;home.generation=generation;home.initialized=true;
         }
@@ -88,13 +86,12 @@ void weather_wallpaper_background_tick(uint32_t tick_ms) {
                     Weather result{};
                     ok=parse_weather(body,body_length,result);
                     if(ok) {
-                        Guard lock;model->weather=result;model->weather_at=std::time(nullptr);
-                        w.weather.succeeded(tick_ms,model->weather_at);
-                        std::strcpy(model->status,"天气已更新 · Open-Meteo");
-                        changed=true;
+                        ok=accept_weather(result,requested_generation);
+                        if(ok){Guard lock;w.weather.succeeded(tick_ms,model->weather_at);}
                     }
                 }
             } else if(active && !discard_response)status("天气更新失败，稍后重试");
+            if(!parse_pending)next_fetch=tick_ms+(ok?WeatherRefreshPeriod:60000u);
             netc_reset();http_owned=false;
             {Guard lock;model->loading=false;}
             if(home.pending) {

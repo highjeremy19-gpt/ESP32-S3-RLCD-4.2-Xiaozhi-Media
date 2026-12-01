@@ -1,4 +1,5 @@
 #include "weather_core.h"
+#include "weather_city.h"
 #define JSMN_STATIC
 #include "vendor/jsmn.h"
 #include <cmath>
@@ -79,6 +80,31 @@ struct Json {
         std::memcpy(out,s+tokens[i].start,n); out[n]=0; return true;
     }
 };
+}
+CitySearchResult parse_city_search(const char *json,size_t length,const CityQuery &query,CityLocation &out) {
+    if(!json || length<2 || length>16383)return CitySearchResult::Invalid;
+#ifdef ESP_PLATFORM
+    void *memory=heap_caps_malloc(sizeof(Json),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+#else
+    void *memory=std::malloc(sizeof(Json));
+#endif
+    if(!memory)return CitySearchResult::Invalid;
+    std::unique_ptr<Json,void(*)(Json*)> owner(new(memory)Json(json,length),[](Json *p){p->~Json();std::free(p);});
+    const Json &j=*owner;if(!j.count)return CitySearchResult::Invalid;
+    int array=j.field(0,"results"),matches=0;CityLocation selected{};
+    for(int i=0;i<5;++i) {
+        int item=j.item(array,i);if(item<0)break;
+        CityLocation c{};char region[96]{};
+        if(!j.str(j.field(item,"name"),c.name,sizeof(c.name)) || std::strcmp(c.name,query.name) ||
+           !j.num(j.field(item,"latitude"),c.latitude,-90,90) ||
+           !j.num(j.field(item,"longitude"),c.longitude,-180,180))continue;
+        if(query.region[0] && (!j.str(j.field(item,"admin1"),region,sizeof(region)) ||
+            !city_region_matches(region,query.region)))continue;
+        selected=c;++matches;
+    }
+    if(matches && array>=0 && j.tokens[array].size>=5 && !query.region[0])return CitySearchResult::Ambiguous;
+    if(matches==1){out=selected;return CitySearchResult::Found;}
+    return matches?CitySearchResult::Ambiguous:CitySearchResult::NotFound;
 }
 bool parse_weather(const char *json,size_t length,Weather &out) {
     if (!json || length<2 || length>16383) return false;

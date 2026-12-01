@@ -21,6 +21,7 @@ def function(signature, source_text=source):
 
 prefix = r'''
 #include "weather_view.h"
+#include "weather_cache.h"
 #include "home_policy.h"
 #include "vendor/calendar_lunar.h"
 #include "vendor/clock_digits.h"
@@ -44,7 +45,7 @@ struct Guard { ~Guard(){} };
 struct radio_snapshot_t { uint32_t version=1; int state=1,format=RADIO_FORMAT_MP3,bitrate_kbps=128; bool requested=false; char station_name[96]="上海动感101",title[96]="音乐陪伴每一天"; } radio;
 XiaozhiScreen s_screen{};
 HomeDial s_dial{};
-bool locked=false,s_closing=false,s_menu_paused=false,valid_weather=true;
+bool locked=false,s_closing=false,s_menu_paused=false,valid_weather=true,weather_online=true;
 char s_transcript[192]{};
 uint32_t s_interrupted_until=0;
 uint32_t now_ms=5000,s_next_home_ms=0,s_next_radio_meter_ms=0;
@@ -59,6 +60,7 @@ bool home_desktop_locked(){return locked;}
 float outdoor=21,indoor=24.5,humidity=48;
 bool sensor_available=true;
 bool weather_clock_get_home_weather(char *city,size_t cap,Weather *w){std::snprintf(city,cap,"上海");w->code=2;w->temperature=outdoor;return valid_weather;}
+void weather_clock_get_home_weather_update(char *out,size_t capacity){format_weather_update(out,capacity,valid_weather,weather_online,1795996800);}
 bool weather_clock_get_environment_cached(float *t,float *h){*t=indoor;*h=humidity;return sensor_available;}
 bool audio_player_mic_active(){return locked;}
 int audio_player_get_meter(){return 650;}
@@ -169,10 +171,11 @@ int main(int argc,char **argv){
  ctx.modal_active=false;now_ms=667;fusion_poll(&ctx);assert(meter_flushes==2);
  locked=true;now_ms=1000;fusion_poll(&ctx);assert(meter_flushes==2);
  locked=false;now_ms=5000;radio.requested=false;
- const char *names[]={"ambient","listening","interrupted","speaking","binding","radio","connecting","offline","scrolling","ready","thinking"};
- for(int state=0;state<11;++state){
+ const char *names[]={"ambient","listening","interrupted","speaking","binding","radio","connecting","offline","scrolling","ready","thinking","offline-cache"};
+ for(int state=0;state<12;++state){
   frame.fill(0);s_home_frame_ready=false;locked=state>=1 && state<=4;s_transcript[0]='\0';
   radio.requested=state==5;valid_weather=state!=7;s_interrupted_until=state==2?6000:0;
+  weather_online=state!=11;
   auto &x=s_screen.xiaozhi;
   x.state=XiaozhiState::Listening;
   std::strcpy(x.status,"正在聆听");std::strcpy(x.detail,"请直接说话");
@@ -271,4 +274,4 @@ with tempfile.TemporaryDirectory(prefix='home-render-') as folder:
                     '-o', str(binary)], check=True)
     subprocess.run([str(binary), str(ROOT/'components/ui/fonts/font_zh16.bin'), str(out)], check=True,
                    env={**os.environ, "TZ": "Asia/Shanghai"})
-print('Home rendering: 11 states, real glyphs/icons, clipping and sanitizer checks passed:', out)
+print('Home rendering: 12 states, real glyphs/icons, clipping and sanitizer checks passed:', out)

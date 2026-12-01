@@ -3,6 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 out="${TMPDIR:-/tmp}/lintos-wallpaper-tests"
 mkdir -p "$out"
+
+python3 tests/weather_clock/test_wifi_intent.py
+python3 tests/weather_clock/test_weather_cache_runtime.py
+g++ -std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
+  -Icomponents/apps/pages/weather_clock tests/weather_clock/test_weather_cache.cpp -o "$out/cache"
+"$out/cache"
 g++ -std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined -Icomponents/apps/pages/weather_clock tests/weather_clock/test_minute_wallpaper.cpp -o "$out/policy"
 "$out/policy"
 g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-variable -g -fsanitize=address,undefined -Icomponents/apps/pages/weather_clock tests/weather_clock/test_wallpaper_runtime.cpp -o "$out/runtime"

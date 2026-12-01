@@ -443,6 +443,14 @@ static bool wp_wifi_disable_async(const char *reason)
 static void wifi_restore_task(void *arg)
 {
     (void)arg;
+    /* A manual off while wallpaper/eco owns the radio cancels restoration.
+     * Read NVS here on the internal stack, never in the PSRAM supervisor. */
+    if (wifi_manager_get_want_on() == 0) {
+        s_ss_wifi_off = false;
+        s_wifi_restoring = false;
+        vTaskDelete(NULL);
+        return;
+    }
     /* ★★★ 2026-10-28 【竞态修复】★★★
      *   原写法: 创建成功即由**调用方**清 s_ss_wifi_off, 任务只管 enable 并打日志。
      *   问题时序: 退出屏保 → 建任务 → 调用方清标志 → 任务 enable 耗时 1~2s

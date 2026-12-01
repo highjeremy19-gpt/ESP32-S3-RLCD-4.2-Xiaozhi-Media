@@ -1,6 +1,7 @@
 #include "weather_wallpaper_view.h"
 #include "power_status.h"
 #include "connection_status.h"
+#include "weather_cache.h"
 #include "vendor/qweather_icons.h"
 #include "vendor/clock_digits.h"
 #include <algorithm>
@@ -101,11 +102,8 @@ void render_weather_wallpaper(const Canvas &canvas,const Model &m,unsigned power
         p.text(97,224,"在天气时钟中设置城市");
     }
     p.box(16,258,368,1);
-    if(m.weather.valid && m.weather_at>0 && m.time_valid) {
-        time_t at=static_cast<time_t>(m.weather_at);tm local{};localtime_r(&at,&local);
-        char stamp[24];std::strftime(stamp,sizeof(stamp),"%m-%d %H:%M",&local);
-        std::snprintf(value,sizeof(value),"天气更新 %s",stamp);
-    } else std::strcpy(value,"天气尚未更新");
+    format_weather_update(value,sizeof(value),m.weather.valid,
+                          (connections & CONNECTION_WIFI_CONNECTED)!=0,m.weather_at);
     p.text(16,275,value);
 }
 }

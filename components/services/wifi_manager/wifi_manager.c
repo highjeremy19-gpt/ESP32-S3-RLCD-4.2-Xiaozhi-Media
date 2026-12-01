@@ -1520,6 +1520,10 @@ bool wifi_manager_connect(const char *ssid, const char *password)
     wm_lock();
     wifi_reconn_reset_budget();
     bool r = wifi_manager_connect_impl(ssid, password);
+    /* Explicit connect is user intent; enable()/disable() remain temporary.
+     * Otherwise an old manual-off setting survives a successful connection
+     * and prevents reconnecting after a crash. */
+    if (r && wifi_manager_get_want_on() != 1) wifi_manager_set_want_on(true);
     wm_unlock();
     return r;
 }

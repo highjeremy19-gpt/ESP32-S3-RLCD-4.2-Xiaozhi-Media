@@ -10,13 +10,14 @@ struct WallpaperRefresh {
     int64_t stamp{};
     unsigned failures{};
     bool initialized{};
+    uint32_t period=Period;
     void observe(uint32_t now, int64_t success_stamp, bool valid, uint32_t age_seconds) {
         if (initialized && success_stamp == stamp) return;
         initialized = true;
         stamp = success_stamp;
         failures = 0;
-        uint32_t remaining = valid && age_seconds < Period / 1000
-                           ? Period - age_seconds * 1000 : 0;
+        uint32_t remaining = valid && age_seconds < period / 1000
+                           ? period - age_seconds * 1000 : 0;
         deadline = now + remaining;
     }
     bool due(uint32_t now) const {
@@ -27,7 +28,7 @@ struct WallpaperRefresh {
         observe(now,success_stamp,true,0);
     }
     void failed(uint32_t now) {
-        deadline = now + (++failures <= 2 ? Retry : Period);
+        deadline = now + (++failures <= 2 ? Retry : period);
         if (failures > 2) failures = 0;
     }
 };

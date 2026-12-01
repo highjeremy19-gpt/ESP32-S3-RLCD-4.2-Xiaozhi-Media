@@ -690,7 +690,7 @@ void ambient(const HomeInk &p,int top) {
     else p.text(20,top+31,"?",16,36);
     if(valid)std::snprintf(value,sizeof(value),"%s %.0f°C",condition(weather.code),double(weather.temperature));
     else std::snprintf(value,sizeof(value),"天气待同步");
-    p.text(42,top+31,value,16,230);
+    p.text(42,top+29,value,20,230);
     time_t now=std::time(nullptr);tm local{};localtime_r(&now,&local);
     if(svc_time_is_valid()) {
         const int digits[]={local.tm_hour/10,local.tm_hour%10,local.tm_min/10,local.tm_min%10};
@@ -941,13 +941,14 @@ void system_selected(ui_ctx_t *ctx,int result,void *) {
     os_dialog_mark_handled(ctx);
     os_dialog_clear_all(ctx);
     s_home_frame_ready=false;
-    if(result==0)os_screensaver_force_enter();
-    else if(result==1)sound_menu(ctx);
-    else if(result==2)settings_wifi_connect_open(ctx);
-    else if(result==3)settings_battery_info_open(ctx);
+    if(result==0)sound_menu(ctx);
+    else if(result==1)settings_wifi_toggle(ctx);
+    else if(result==2)settings_battery_info_open(ctx);
+    else if(result==3)os_screensaver_force_enter();
 }
 void system_menu(ui_ctx_t *ctx) {
-    const char *items[]={"立即进入壁纸","声音设置","WiFi连接","电池信息"};
+    bool wifi_on=wifi_manager_is_enabled() || os_hw_is_active(OS_HW_WIFI);
+    const char *items[]={"声音设置",wifi_on?"WiFi开关：开":"WiFi开关：关","电池信息","立即进入壁纸"};
     os_dialog_list(ctx,"首页菜单",items,4,0,system_selected,nullptr);
 }
 bool fusion_action(ui_ctx_t *ctx,os_action_t a) {

@@ -1137,6 +1137,19 @@ void settings_wifi_connect_open(ui_ctx_t *ctx) {
     if (s_wifi_conn_we_opened && !wifi_manager_is_enabled()) wifi_manager_enable();
     open_wifi_scan(ctx);
 }
+void settings_wifi_toggle(ui_ctx_t *ctx) {
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    if (s_wifi_opt && now - s_wifi_opt_t0 < HW_OPT_STALE_MS) {
+        os_dialog_toast(ctx, "WiFi 正在切换，请稍候");
+        return;
+    }
+    s_wifi_opt = 0;
+    s_wifi_opt = wifi_is_on() ? 2 : 1;
+    s_wifi_opt_t0 = now;
+    bool enabling = s_wifi_opt == 1;
+    hw_opt_start(false);
+    os_dialog_toast(ctx, enabling ? "正在开启 WiFi" : "正在关闭 WiFi");
+}
 static void open_wifi_netcfg(ui_ctx_t *ctx);   /* 网络配置二级弹窗 (定义在后) */
 static void on_wifi_select(ui_ctx_t *ctx, int result, void *ud) {
     (void)ud;
