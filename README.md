@@ -4,6 +4,8 @@
 
 **当前仅支持 ESP32-S3-RLCD-4.2。** 本项目用于非商业用途；各项代码和素材仍遵循各自原有许可，详见 [第三方来源与许可](THIRD_PARTY_NOTICES.md)。
 
+项目仓库：[highjeremy19-gpt/ESP32-S3-RLCD-4.2-Xiaozhi-Media](https://github.com/highjeremy19-gpt/ESP32-S3-RLCD-4.2-Xiaozhi-Media)。源码、界面图片与完整安装包均在本仓库中。
+
 ## 界面预览
 
 选自原工程 `previews/home-clean/` 的最新一组图片（文件更新于 2026 年 12 月 1 日），原尺寸为 400 × 300。画面中的时间、天气、台名和对话内容用于展示界面，不作为当前设备状态或真机运行验证。
