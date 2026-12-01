@@ -1,0 +1,49 @@
+{
+  "hardware": "ESP32-S3-RLCD-4.2",
+  "idf": "6.0.3",
+  "image": "ESP32-S3-RLCD-4.2-Xiaozhi-Media-16MB.bin",
+  "flash_offset": "0x0",
+  "bytes": 16777216,
+  "sha256": "786e3469f13b6690dcbf7dc2d3562a53994e95f147ca38d9a09232479af6ac9e",
+  "segments": {
+    "bootloader.bin": {
+      "offset": "0x0",
+      "bytes": 21232,
+      "sha256": "86b5ab01631115cc23488a6eb2aabf2c1aad0c7f88c8439ecba1bd06dbb6035a"
+    },
+    "partition-table.bin": {
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "5e1c6af6db3b4d80bc4b727e20e29c5d490fcd2cadc13e3952a547a62053af72"
+    },
+    "application.bin": {
+      "offset": "0x60000",
+      "bytes": 4905632,
+      "sha256": "d2bb2a1eddb7117dfd754ba5113987369dca898cd6226f5ea04777baa9b41e1d"
+    },
+    "srmodels.bin": {
+      "offset": "0xfa0000",
+      "bytes": 125951,
+      "sha256": "6400b3ff9c677da8be3bec023240a4d63af8d5279ae50aa49fec31497c4a6247"
+    },
+    "font_zh.bin": {
+      "offset": "0x960000",
+      "bytes": 511362,
+      "sha256": "2ac73ab6c580c7757aa4567dc433ba064bbcc484a23026ece2f27130a3560f58"
+    },
+    "font_zh16.bin": {
+      "offset": "0x9e0000",
+      "bytes": 238642,
+      "sha256": "689f5d897c9c0cdaf5f23f661302f57e3efbcc632453618446538655e71c7041"
+    },
+    "apps.bin": {
+      "offset": "0xc00000",
+      "bytes": 3801088,
+      "sha256": "00b6e66caaec4aed6717d723f5624a41ae085c105224286974f90947a05869fc"
+    }
+  },
+  "dependency_lock_sha256": "057c4b93ecbcdba377b345c7400d7bdeee3a1cb9d1b90a4c2696e8c5da28fca5",
+  "build_source_sha256": "cd9c95257c5e20879dce2ef6af2bd88156425f9f4da2e20d195c381470dbc298",
+  "hardware_flashed": false,
+  "dictionary_roms_included": false
+}

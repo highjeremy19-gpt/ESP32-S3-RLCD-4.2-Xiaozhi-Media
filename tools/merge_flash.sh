@@ -4,9 +4,9 @@
 # 也可拆开用 Flash Download Tool 多文件烧录:
 #   bootloader.bin         @ 0x0000
 #   partition-table.bin    @ 0x8000
-#   LinTOS.bin             @ 0x60000 (factory, 7.625MB)
-#   8.BIN                  @ 0x520000 (appdata+0,   gam4980 词典字库)
-#   E.BIN                  @ 0x720000 (appdata+2MB, gam4980 屏幕点阵)
+#   LinTOS.bin             @ 0x60000 (factory, 5MB)
+#   8.BIN                  @ 0x560000 (appdata+0,   gam4980 词典字库)
+#   E.BIN                  @ 0x760000 (appdata+2MB, gam4980 屏幕点阵)
 #
 # ============================================================ 
 # 布局 (16MB = 0x1000000) —— **权威来源是 partitions.csv**, 本脚本的地址全部从它解析,
@@ -16,7 +16,8 @@
 #   0x050000  phy_init                            4KB
 #   0x060000  factory app (LinTOS)                5MB → 0x560000
 #   0x560000  appdata (8.BIN/E.BIN/字库)       6.625MB → 0xC00000
-#   0xC00000  apps (SPIFFS, Lua 单文件应用)       4MB → 0x1000000
+#   0xC00000  apps (SPIFFS, Lua 单文件应用)   3.625MB → 0xFA0000
+#   0xFA0000  model (小智唤醒模型)             384KB → 0x1000000
 #   ⚠ 原注释里的 "factory 4MB @0x060000 / apps 2MB @0xE00000" 是 2026-09-22 分区调整
 #     **之前**的旧布局, 已按 partitions.csv 更新。
 # ============================================================
@@ -82,6 +83,7 @@ FLASH_SIZE=$((16 * 1024 * 1024))   # 16MB
 BOOTLOADER_BIN="${BUILD_DIR}/bootloader/bootloader.bin"
 PARTITION_BIN="${BUILD_DIR}/partition_table/partition-table.bin"
 APP_BIN="${BUILD_DIR}/LinTOS.bin"
+SRMODEL_BIN="${BUILD_DIR}/srmodels/srmodels.bin"
 ROM8_BIN="${SYS_IMG_DIR}/8.BIN"
 ROME_BIN="${SYS_IMG_DIR}/E.BIN"
 
@@ -106,7 +108,7 @@ APP_SIZE=$(fsize "${APP_BIN}")
 FONT_ZH_BIN="${PROJECT_DIR}/components/ui/fonts/font_zh.bin"
 FONT_16_BIN="${PROJECT_DIR}/components/ui/fonts/font_zh16.bin"
 LAV_FONT_SRC="${PROJECT_DIR}/components/engines/lavax/core/source/font.c"   # 文曲星字库源数组
-LAV_FONT_TMP="${PROJECT_DIR}/build/lav_font.bin"                    # 提取产物
+LAV_FONT_TMP="${BUILD_DIR}/lav_font.bin"                    # 提取产物
 BP_LUT_BIN="${PROJECT_DIR}/system_image/bp_lut.bin"   # 迁移自固件的 SMS 像素表 (256KB)
 
 
@@ -164,7 +166,7 @@ for name, off, sz, no in rows:
         sys.exit("[错误] partitions.csv 分区名重复: %s" % name)
     d[name] = (off, sz)
 
-for need in ("factory", "appdata", "apps"):
+for need in ("factory", "appdata", "apps", "model"):
     if need not in d:
         sys.exit("[错误] partitions.csv 缺少必需分区: %s" % need)
 
@@ -180,11 +182,13 @@ print("APP_BASE=%d" % d['appdata'][0])
 print("APPDATA_SIZE=%d" % d['appdata'][1])
 print("APPS_OFF=%d" % d['apps'][0])
 print("APPS_SIZE=%d" % d['apps'][1])
+print("MODEL_OFF=%d" % d['model'][0])
+print("MODEL_SIZE=%d" % d['model'][1])
 PYEOF
 )" || { echo "[错误] partitions.csv 解析失败, 拒绝生成镜像"; exit 1; }
 
 eval "${PARSED}"
-for _v in FACTORY_OFF FACTORY_SIZE APP_BASE APPDATA_SIZE APPS_OFF APPS_SIZE; do
+for _v in FACTORY_OFF FACTORY_SIZE APP_BASE APPDATA_SIZE APPS_OFF APPS_SIZE MODEL_OFF MODEL_SIZE; do
     if [ -z "${!_v}" ]; then
         echo "[错误] partitions.csv 解析结果缺 ${_v} → 拒绝生成残缺镜像"
         exit 1
@@ -194,9 +198,14 @@ for _v in FACTORY_OFF FACTORY_SIZE APP_BASE APPDATA_SIZE APPS_OFF APPS_SIZE; do
         exit 1
     fi
 done
+
+if [ ! -s "${SRMODEL_BIN}" ]; then
+    echo "[错误] 缺少小智唤醒模型: ${SRMODEL_BIN}; 请先构建 model 分区"
+    exit 1
+fi
 echo "分区 (来自 partitions.csv):"
-echo "  appdata 0x$(printf '%X' ${APP_BASE})  $(printf '%.2f' $(echo "${APPDATA_SIZE}/1048576" | bc -l)) MB"
-echo "  apps    0x$(printf '%X' ${APPS_OFF})  $(printf '%.2f' $(echo "${APPS_SIZE}/1048576" | bc -l)) MB"
+echo "  appdata 0x$(printf '%X' ${APP_BASE})  ${APPDATA_SIZE} B"
+echo "  apps    0x$(printf '%X' ${APPS_OFF})  ${APPS_SIZE} B"
 echo "  factory 0x$(printf '%X' ${FACTORY_OFF})"
 echo ""
 
@@ -307,6 +316,7 @@ print('  已生成 %d 字节空白 Flash (临时文件)' % got)
 put_at "${BOOTLOADER_BIN}" 0                    "bootloader.bin"      $((0x8000))
 put_at "${PARTITION_BIN}"  $((0x8000))          "partition-table.bin" $((0x9000))
 put_at "${APP_BIN}"        "${FACTORY_OFF}"     "LinTOS.bin"          $((FACTORY_OFF + FACTORY_SIZE))
+put_at "${SRMODEL_BIN}"    "${MODEL_OFF}"       "srmodels.bin"        $((MODEL_OFF + MODEL_SIZE))
 if [ -f "${ROM8_BIN}" ] && [ -f "${ROME_BIN}" ]; then
     put_at "${ROM8_BIN}" "${APP_BASE}"               "8.BIN" $((APP_BASE + 0x200000))
     put_at "${ROME_BIN}" $((APP_BASE + 0x200000))    "E.BIN" $((APP_BASE + 0x400000))

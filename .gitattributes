@@ -6,3 +6,5 @@
 /docs/USAGE.md text eol=lf
 /docs/DEVELOPMENT.md text eol=lf
 /docs/RELEASE_CONTENTS.md text eol=lf
+/tools/merge_flash.sh text eol=lf
+/tools/package_firmware.sh text eol=lf

@@ -5,9 +5,8 @@
 sdkconfig
 sdkconfig.old
 sdkconfig.emu
-dependencies.lock
 build*/
-managed_components/
+/managed_components/
 dist/
 artifacts/
 _local/

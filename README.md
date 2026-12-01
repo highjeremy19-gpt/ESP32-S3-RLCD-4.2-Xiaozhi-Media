@@ -22,7 +22,7 @@
 | 天气时钟 | 天气、时钟、日历、温湿度与相关显示页面 |
 | 日常应用 | 阅读器、闹钟、备忘录、番茄钟及原工程保留的其他应用 |
 
-本仓库已纳入当前工作版本的完整固件工程源码，包括小智、天气时钟、桌面、板级驱动、系统服务、应用、测试与工具。源码包含上游本地工作区尚未提交的修改，不等同于上游 HEAD 的干净检出；本次未重新编译或验证真机行为。
+本仓库已纳入当前工作版本的完整固件工程源码，包括小智、天气时钟、桌面、板级驱动、系统服务、应用、测试与工具。源码包含上游本地工作区尚未提交的修改，不等同于上游 HEAD 的干净检出；构建与打包方法见下文；打包结果不等于真机验证。
 
 ## 硬件
 
@@ -35,29 +35,27 @@
 
 RLCD 是反射式液晶屏。麦克风、扬声器、存储卡和温湿度传感器等功能取决于设备实际外设。不承诺兼容其他 ESP32-S3 开发板，也不将其他板型的触摸、震动、GPS 和电源电路能力计入当前支持范围。
 
-## 编译
+## 编译与打包
 
-原工程开发环境为 ESP-IDF 6.0.3。先安装工具链并在终端激活对应 ESP-IDF 环境，再从项目根目录使用 Bash（Linux/WSL）构建应用：
+使用 ESP-IDF **6.0.3**，先激活 ESP-IDF 环境，再在 Bash（Linux/WSL）中运行：
 
 ```sh
-mkdir -p store
-[ -f store/index.json ] || printf '%s\n' '{"pkgs":[]}' > store/index.json
-python tools/gen_store_index_builtin.py
-idf.py set-target esp32s3
-idf.py build
+bash tools/package_firmware.sh
 ```
 
-前两条在没有商店索引时准备空列表，不覆盖已有索引；随后生成固件使用的内置索引头。分区配置位于 `tools/partitions.csv`，默认配置位于 `tools/sdkconfig.defaults`。
+这一命令会准备内置商店索引、构建应用与唤醒模型、合并 16 MB 镜像，并校验各段数据，生成安装说明、许可文件、SHA-256 和 ZIP。项目路径包含空格时，脚本通过 `rsync` 自动复制到无空格的临时目录构建，输出仍写入原项目的 `dist/`；临时目录保留以便检查。
 
-以上是基于源码整理的构建步骤，本次未执行。原工程还提供 `tools/build.sh`，包含作者本地环境默认值和后续整片打包流程，使用前须阅读 [开发与构建说明](docs/DEVELOPMENT.md)。
+`dependencies.lock` 固定本次验证的托管组件版本。默认只支持 ESP32-S3-RLCD-4.2，使用 16 MB Flash / 8 MB Octal PSRAM。构建依赖 ESP-IDF 工具链、Python、Bash，路径含空格时还需 `rsync`。首次获取依赖需要联网。
 
-**固件源码与完整烧录资源不同。** 本仓库不附带游戏 ROM、BIOS、私人配置、构建产物或已编译镜像；原整片打包流程使用的 `system_image/` 不在本地固件仓库内，尚未纳入。应用构建完成不代表已经得到包含全部资源的安装包。
+打包内容包含启动程序、分区表、应用、中文字体、空应用文件系统和小智唤醒模型。词典 ROM 和可选模拟器数据不作为系统打包前提，说明见 [system_image](system_image/README.md)。具体流程与验证边界见 [开发与构建说明](docs/DEVELOPMENT.md)。
+
+本仓库附带本次生成的 [完整安装 ZIP](firmware/ESP32-S3-RLCD-4.2-Xiaozhi-Media.zip) 和 [16 MB 镜像](firmware/ESP32-S3-RLCD-4.2-Xiaozhi-Media-16MB.bin)，安装前阅读 [安装说明](firmware/INSTALL.md) 并核对 [SHA-256](firmware/SHA256SUMS.txt)。整片安装会覆盖 NVS 设置和应用分区，需先备份用户数据；本次没有刷写设备。
 
 ## 使用
 
 先在系统设置中连接 Wi-Fi，再按设备提示绑定小智，或进入网络电台、音乐和天气时钟。参阅 [使用说明](docs/USAGE.md)。
 
-本项目暂未提供公开固件下载或在线刷机入口。不要混用上游镜像、旧分区表与本项目应用镜像。
+安装包已保存在仓库中；尚未发布在线刷机服务。不要混用上游镜像、旧分区表与本项目应用镜像。
 
 ## 目录
 
@@ -70,6 +68,8 @@ tools/               配置、分区表、构建与资源工具
 tests/               原工程测试及测试资源
 docs/                项目使用说明与保留的上游开发文档
 image/               README 使用的最新界面预览图
+firmware/            本次完整安装包、镜像、校验与安装说明
+system_image/        可选模拟器数据说明
 licenses/            相关许可副本
 SOURCE_MANIFEST.csv  复制资源的来源路径与 SHA-256
 ```
