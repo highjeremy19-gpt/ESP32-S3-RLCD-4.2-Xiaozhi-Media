@@ -102,6 +102,9 @@ SOURCE_MANIFEST.csv  复制资源的来源路径与 SHA-256
 - [LinIT-L/ESP32-S3-RLCD-BBK](https://github.com/LinIT-L/ESP32-S3-RLCD-BBK)：本项目的系统基础，同时提供网页烧录流程和串口库的参考实现。
 - [wickenzh/ESP32-S3-RLCD-4.2](https://github.com/wickenzh/ESP32-S3-RLCD-4.2)：天气时钟适配的来源项目。
 - [Espressif/esptool-js](https://github.com/espressif/esptool-js)：网页烧录使用的浏览器串口烧录库。
+- 小智 AI：感谢项目作者与贡献者，为本项目的小智语音交互功能提供基础。
+
+感谢 Codex 老师在代码修改、问题排查和文档整理过程中的协助。
 
 也感谢工程所使用的其他组件、字体和素材的作者。各来源及许可说明见 [第三方来源与许可](THIRD_PARTY_NOTICES.md)，网页烧录相关来源见 [页面说明](flash/README.md)。
 
