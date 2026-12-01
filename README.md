@@ -1,5 +1,9 @@
 # ESP32-S3-RLCD-4.2 Xiaozhi Media
 
+[![功能预览视频：点击播放](image/feature-preview.jpg)](https://highjeremy19-gpt.github.io/ESP32-S3-RLCD-4.2-Xiaozhi-Media/video/)
+
+[▶ 播放功能预览视频（约 63 秒）](https://highjeremy19-gpt.github.io/ESP32-S3-RLCD-4.2-Xiaozhi-Media/video/) · [下载原视频](video/feature-preview.mp4)
+
 面向 **ESP32-S3-RLCD-4.2** 硬件的小智语音与多媒体固件项目，基于 LinTOS 适配，集成小智对话、网络电台、本地音乐、天气时钟和阅读等功能。
 
 **当前仅支持 ESP32-S3-RLCD-4.2。** 本项目用于非商业用途；各项代码和素材仍遵循各自原有许可，详见 [第三方来源与许可](THIRD_PARTY_NOTICES.md)。
@@ -87,6 +91,7 @@ tools/               配置、分区表、构建与资源工具
 tests/               原工程测试及测试资源
 docs/                项目使用说明与保留的上游开发文档
 image/               README 使用的最新界面预览图
+video/               功能预览原视频与在线播放页面
 flash/               网页烧录页面、串口库与来源说明
 release/             完整安装 ZIP 和 ZIP 的 SHA-256
 firmware/            本次完整安装包、镜像、校验与安装说明
