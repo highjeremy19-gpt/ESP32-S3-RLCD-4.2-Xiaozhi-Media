@@ -1,0 +1,13 @@
+# Local configuration and build output
+.env
+.env.*
+!.env.example
+sdkconfig
+sdkconfig.old
+build/
+managed_components/
+dist/
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db

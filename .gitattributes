@@ -1,0 +1,6 @@
+# Preserve copied resources byte for byte on every platform.
+components/** -text
+licenses/** -text
+LICENSE -text
+*.md text eol=lf
+*.csv text eol=lf
