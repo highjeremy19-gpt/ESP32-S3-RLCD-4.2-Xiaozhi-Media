@@ -12,6 +12,12 @@
 | --- | --- | --- |
 | ![天气桌面与应用导航](image/home.png) | ![小智语音对话界面](image/xiaozhi.png) | ![网络电台后台播放界面](image/radio.png) |
 
+以下音乐和电台页面抓图来自原工程 `artifacts/music-radio-capture-20261201/`，尺寸为 400 × 300。音乐图选用 `music.png`，电台图选用 `radio-current.png`；抓图中的页面状态不代表已验证音频输出，也不代表下方安装包的真机验证结果。
+
+| 本地音乐 | 网络电台 |
+| --- | --- |
+| ![本地音乐页面抓图](image/music-device.png) | ![网络电台页面抓图](image/radio-device.png) |
+
 ## 功能
 
 | 功能 | 内容 |
@@ -49,7 +55,7 @@ bash tools/package_firmware.sh
 
 打包内容包含启动程序、分区表、应用、中文字体、空应用文件系统和小智唤醒模型。词典 ROM 和可选模拟器数据不作为系统打包前提，说明见 [system_image](system_image/README.md)。具体流程与验证边界见 [开发与构建说明](docs/DEVELOPMENT.md)。
 
-本仓库附带本次生成的 [完整安装 ZIP](firmware/ESP32-S3-RLCD-4.2-Xiaozhi-Media.zip) 和 [16 MB 镜像](firmware/ESP32-S3-RLCD-4.2-Xiaozhi-Media-16MB.bin)，安装前阅读 [安装说明](firmware/INSTALL.md) 并核对 [SHA-256](firmware/SHA256SUMS.txt)。整片安装会覆盖 NVS 设置和应用分区，需先备份用户数据；本次没有刷写设备。
+本仓库附带本次生成的 [完整安装 ZIP](release/ESP32-S3-RLCD-4.2-Xiaozhi-Media.zip) 和 [16 MB 镜像](firmware/ESP32-S3-RLCD-4.2-Xiaozhi-Media-16MB.bin)。`release/` 保存完整安装 ZIP 及其 [SHA-256](release/SHA256SUMS.txt)，原 `firmware/` 中的安装包副本保留；ZIP 内含镜像、安装说明、许可与各文件校验清单。安装前阅读 [安装说明](firmware/INSTALL.md) 并核对 [镜像与配套文件的 SHA-256](firmware/SHA256SUMS.txt)。整片安装会覆盖 NVS 设置和应用分区，需先备份用户数据；本次没有刷写设备。
 
 ## 使用
 
@@ -68,6 +74,7 @@ tools/               配置、分区表、构建与资源工具
 tests/               原工程测试及测试资源
 docs/                项目使用说明与保留的上游开发文档
 image/               README 使用的最新界面预览图
+release/             完整安装 ZIP 和 ZIP 的 SHA-256
 firmware/            本次完整安装包、镜像、校验与安装说明
 system_image/        可选模拟器数据说明
 licenses/            相关许可副本

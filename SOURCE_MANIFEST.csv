@@ -1580,3 +1580,5 @@
 "tools/wiki/README.md","tools/wiki/README.md","a2a3f218876cbe1af0e4b8d4da7358e45d2fc1fffed625e5f09b44687e4633d8"
 "tools/wuxia_bundle.py","tools/wuxia_bundle.py","738de9dc8c2ed276d86daeae276f5e2653c5a17e2979a627a3c593ce4534524f"
 "tools/wuxia_single_test.py","tools/wuxia_single_test.py","c0951486c6ade60c37b58d4e628102a5ae30e6a3afcf6ef5b2c5257e9b116997"
+"image/music-device.png","artifacts/music-radio-capture-20261201/music.png","a0bc468b0d662dfdc3e862b3e9b60c5dd419efa462d19636166fe9e94b69dd94"
+"image/radio-device.png","artifacts/music-radio-capture-20261201/radio-current.png","ca5f71f5b1406be270ec8d90db350f2c1179d3c6a7e5a952897f91d83165f482"

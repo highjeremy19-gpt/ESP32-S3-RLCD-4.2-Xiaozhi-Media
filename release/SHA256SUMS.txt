@@ -1,0 +1,1 @@
+8dc9a5de88255361bea75883196e0b8bb73b0c16d29f0837ba970a2dc7cf67a9  ESP32-S3-RLCD-4.2-Xiaozhi-Media.zip
