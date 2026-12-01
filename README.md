@@ -95,6 +95,16 @@ licenses/            相关许可副本
 SOURCE_MANIFEST.csv  复制资源的来源路径与 SHA-256
 ```
 
+## 致谢
+
+感谢以下参考项目的作者与贡献者公开源码和实现，为本项目的适配提供基础：
+
+- [LinIT-L/ESP32-S3-RLCD-BBK](https://github.com/LinIT-L/ESP32-S3-RLCD-BBK)：本项目的系统基础，同时提供网页烧录流程和串口库的参考实现。
+- [wickenzh/ESP32-S3-RLCD-4.2](https://github.com/wickenzh/ESP32-S3-RLCD-4.2)：天气时钟适配的来源项目。
+- [Espressif/esptool-js](https://github.com/espressif/esptool-js)：网页烧录使用的浏览器串口烧录库。
+
+也感谢工程所使用的其他组件、字体和素材的作者。各来源及许可说明见 [第三方来源与许可](THIRD_PARTY_NOTICES.md)，网页烧录相关来源见 [页面说明](flash/README.md)。
+
 ## 来源、许可与限制
 
 系统基础来自 [LinIT-L/ESP32-S3-RLCD-BBK](https://github.com/LinIT-L/ESP32-S3-RLCD-BBK)，天气时钟适配来源为 [wickenzh/ESP32-S3-RLCD-4.2](https://github.com/wickenzh/ESP32-S3-RLCD-4.2)。保留原 [LICENSE](LICENSE)、组件许可、字体声明和素材来源。本项目名称不表示获得上游作者或硬件厂商背书。
