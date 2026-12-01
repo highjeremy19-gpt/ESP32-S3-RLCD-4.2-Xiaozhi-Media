@@ -1,6 +1,8 @@
-# Preserve copied resources byte for byte on every platform.
-components/** -text
-licenses/** -text
-LICENSE -text
-*.md text eol=lf
-*.csv text eol=lf
+# Keep copied source and license resources byte for byte.
+* -text
+/README.md text eol=lf
+/THIRD_PARTY_NOTICES.md text eol=lf
+/SOURCE_MANIFEST.csv text eol=lf
+/docs/USAGE.md text eol=lf
+/docs/DEVELOPMENT.md text eol=lf
+/docs/RELEASE_CONTENTS.md text eol=lf

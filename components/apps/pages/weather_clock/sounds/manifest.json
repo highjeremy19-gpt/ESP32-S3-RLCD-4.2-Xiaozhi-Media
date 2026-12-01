@@ -1,0 +1,58 @@
+[
+  {
+    "name": "hourly_chime",
+    "format": "ima-adpcm-wav",
+    "sample_rate": 24000,
+    "block_align": 256,
+    "samples_per_block": 505,
+    "pcm_samples": 68244,
+    "source_bytes": 545952,
+    "slot": 3,
+    "source_sha256": "171dd51f6883765b49c3ad319abca307c588b1fbd5477ea5da0344514a3143ae",
+    "wav_bytes": 34876,
+    "wav_sha256": "c2e903f107b1afa143b58c8f6902fd6e7a6f16055fbb29ace3a28abdc86a274f",
+    "snr_db": 36.72
+  },
+  {
+    "name": "chime_1",
+    "format": "ima-adpcm-wav",
+    "sample_rate": 24000,
+    "block_align": 256,
+    "samples_per_block": 505,
+    "pcm_samples": 49200,
+    "source_bytes": 393600,
+    "slot": 0,
+    "source_sha256": "966051c4016542d8c96f383b44a88c6bbee2137723d04063cf9b1f40660dbe70",
+    "wav_bytes": 25148,
+    "wav_sha256": "af8260560f8828f31d3a546143f975bea905417264de2bebeae404b3e8ef4c1a",
+    "snr_db": 31.88
+  },
+  {
+    "name": "chime_2",
+    "format": "ima-adpcm-wav",
+    "sample_rate": 24000,
+    "block_align": 256,
+    "samples_per_block": 505,
+    "pcm_samples": 30587,
+    "source_bytes": 244696,
+    "slot": 0,
+    "source_sha256": "34c1bb394528225e4c1d04ea186dd14f33a7dec7e6cc51be516b6886bd3f04c6",
+    "wav_bytes": 15676,
+    "wav_sha256": "5d7806f198a04eea2fe7f85cd233b4475209ddd51370209986f0dad695d8bd07",
+    "snr_db": 26.08
+  },
+  {
+    "name": "chime_3",
+    "format": "ima-adpcm-wav",
+    "sample_rate": 24000,
+    "block_align": 256,
+    "samples_per_block": 505,
+    "pcm_samples": 47153,
+    "source_bytes": 377224,
+    "slot": 0,
+    "source_sha256": "81567d5ab5f870d072952cf500e35746769519729ec3bded1a99606fd12436ad",
+    "wav_bytes": 24124,
+    "wav_sha256": "42d9f197df3d7fcd9b02a011a6044d76496e4962656c4fc987590f7ea13db92b",
+    "snr_db": 17.47
+  }
+]

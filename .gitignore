@@ -1,13 +1,23 @@
-# Local configuration and build output
+# Local configuration, dependencies and generated output
 .env
 .env.*
 !.env.example
 sdkconfig
 sdkconfig.old
-build/
+sdkconfig.emu
+dependencies.lock
+build*/
 managed_components/
 dist/
-*.log
+artifacts/
+_local/
+.workbuddy/
 __pycache__/
+.pytest_cache/
+*.pyc
+*.log
+*.tmp
+*.bak
 .DS_Store
 Thumbs.db
+components/apps/pages/store_index_builtin.h

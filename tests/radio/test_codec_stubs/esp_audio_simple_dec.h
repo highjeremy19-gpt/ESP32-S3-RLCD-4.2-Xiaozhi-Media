@@ -1,0 +1,17 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+typedef int esp_audio_err_t;
+enum { ESP_AUDIO_ERR_OK = 0, ESP_AUDIO_ERR_CONTINUE = 1,
+    ESP_AUDIO_ERR_MEM_LACK = -2, ESP_AUDIO_ERR_DATA_LACK = -3,
+    ESP_AUDIO_ERR_ALREADY_EXIST = -6, ESP_AUDIO_ERR_BUFF_NOT_ENOUGH = -8 };
+typedef void *esp_audio_simple_dec_handle_t;
+typedef enum { ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 = 1, ESP_AUDIO_SIMPLE_DEC_TYPE_AAC = 2, ESP_AUDIO_SIMPLE_DEC_TYPE_TS = 3 } esp_audio_simple_dec_type_t;
+typedef struct { esp_audio_simple_dec_type_t dec_type; void *dec_cfg; int cfg_size; bool use_frame_dec; } esp_audio_simple_dec_cfg_t;
+typedef struct { uint8_t *buffer; uint32_t len; bool eos; uint32_t consumed; int frame_recover; } esp_audio_simple_dec_raw_t;
+typedef struct { uint8_t *buffer; uint32_t len; uint32_t needed_size; uint32_t decoded_size; } esp_audio_simple_dec_out_t;
+typedef struct { uint32_t sample_rate; uint8_t bits_per_sample; uint8_t channel; uint32_t bitrate; uint32_t frame_size; } esp_audio_simple_dec_info_t;
+int esp_audio_simple_dec_open(esp_audio_simple_dec_cfg_t *, esp_audio_simple_dec_handle_t *);
+int esp_audio_simple_dec_process(esp_audio_simple_dec_handle_t, esp_audio_simple_dec_raw_t *, esp_audio_simple_dec_out_t *);
+int esp_audio_simple_dec_get_info(esp_audio_simple_dec_handle_t, esp_audio_simple_dec_info_t *);
+void esp_audio_simple_dec_close(esp_audio_simple_dec_handle_t);
