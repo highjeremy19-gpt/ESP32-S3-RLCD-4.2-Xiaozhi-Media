@@ -38,6 +38,8 @@ int s_suspended_idx = -1, s_suspended_progress = 0;
 int s_deferred_play_idx = -1, s_deferred_seek = -1, s_pending_seek = -1;
 uint32_t s_pending_seek_ready_ms = 0, s_music_playback_id = 1;
 bool s_bg_track_changed = false, s_cmd_pending = false;
+uint32_t s_sleep_end_ms = 0; int s_sleep_preset_idx = 0;
+bool s_toast_pending = false; char s_toast_msg[96] = {0};
 int s_cmd_lock = 0, s_cmd_done = 0;
 struct music_track_t { char filename[128]; uint8_t directory; };
 music_track_t files[3] = {{"a.mp3",0}, {"b.mp3",0}, {"c.mp3",0}};
@@ -67,7 +69,12 @@ bool audio_player_is_running() { return running; }
 bool audio_player_track_ended() { bool e = ended; ended = false; return e; }
 int mp3_next_index() { return (s_current + 1) % s_count; }
 void mp3_set_playing_toast(int) {}
+void mp3_save_last_track(const char *) {}
 void mp3_apply_mcp_command() {}
+bool radio_app_audio_acquire(int) { return true; }
+void radio_app_audio_release(int) {}
+bool radio_app_active() { return false; }
+void radio_service_stop() {}
 struct ui_ctx_t { bool needs_redraw; };
 '''
 
@@ -150,6 +157,14 @@ int main(int argc, char **argv) {
         assert(!music_is_active_playback());
         music_suspend_for_xiaozhi();
         assert(!s_suspended_active && running);
+    } else if (!strcmp(argv[1], "sleep_timer")) {
+        state = AUDIO_STATE_PLAYING; running = true;
+        s_sleep_end_ms = fake_ms + 500;
+        music_background_tick();
+        assert(state == AUDIO_STATE_PLAYING && s_sleep_end_ms != 0);
+        fake_ms += 500;
+        music_background_tick();
+        assert(state == AUDIO_STATE_STOPPED && s_sleep_end_ms == 0 && s_toast_pending);
     }
 }
 '''
@@ -161,7 +176,7 @@ with tempfile.TemporaryDirectory(prefix="music-runtime-") as tmp:
     subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-g",
                     "-fsanitize=address,undefined", str(cpp), "-o", str(exe)], check=True)
     failed = []
-    for case in ["foreign_eof", "foreign_pending", "own_eof", "cancel", "cancel_preserves_previous", "cancel_during_command", "manual_resume", "voice_resume", "foreign_suspend"]:
+    for case in ["foreign_eof", "foreign_pending", "own_eof", "cancel", "cancel_preserves_previous", "cancel_during_command", "manual_resume", "voice_resume", "foreign_suspend", "sleep_timer"]:
         result = subprocess.run([str(exe), case], capture_output=True, text=True)
         print(f"{case}: {'FAIL' if result.returncode else 'PASS'}")
         if result.returncode:

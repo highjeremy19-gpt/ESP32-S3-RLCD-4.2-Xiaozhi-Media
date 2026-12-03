@@ -32,6 +32,11 @@ static void decode(const unsigned char *p, size_t n, char *out, size_t cap) {
     if (!n) return;
     int enc = *p++; --n;
     char text[512]; size_t pos = 0;
+    /* Legacy Chinese tags often put GBK bytes in an encoding-0 frame.
+     * Latin-1 conversion turns them into invisible characters in our font.
+     * Accept ASCII or valid UTF-8 here; otherwise retain the filename fallback
+     * instead of guessing a code page and replacing a readable title. */
+    if (enc == 0) enc = 3;
     if (enc == 3) {
         /* Validate UTF-8 and retain only complete code points. */
         for (size_t i = 0; i < n && p[i];) {
@@ -45,8 +50,6 @@ static void decode(const unsigned char *p, size_t n, char *out, size_t cap) {
             if (c < min || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) return;
             pos = put_utf8(text, pos, sizeof(text), c);
         }
-    } else if (enc == 0) {
-        for (size_t i = 0; i < n && p[i]; ++i) pos = put_utf8(text, pos, sizeof(text), p[i]);
     } else if (enc == 1 || enc == 2) {
         int le = 0;
         if (enc == 1) {

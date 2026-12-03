@@ -10,7 +10,7 @@ export TMPDIR="${WEATHER_TMPDIR:-/root/esp/rlcd-build-tmp}"
 export PATH="${TOOLCHAIN_BIN_DIR:-/root/.espressif/tools/xtensa-esp-elf/esp-15.2.0_20251204/xtensa-esp-elf/bin}:$IDF_PYTHON_ENV_PATH/bin:$PATH"
 test -d "$mirror/.git" || { echo "Prepare an isolated Linux clone at WEATHER_BUILD_DIR first" >&2; exit 1; }
 mkdir -p "$TMPDIR"
-for component in libs/power_status apps system/os system/input system/app_board system/power_mgr system/engine_manager services/net_client services/audio_player services/web_gamepad services/wifi_manager services/hw_cfg services/svc_log services/svc_rtc services/svc_time services/vibrator services/haptic drivers/board_pins drivers/touch_panel drivers/espsdr drivers/gps engines/gam4980 engines/book_reader ui/ui_common ui/wallpapers ui/virtual_keys; do
+for component in libs/power_status apps system/os system/input system/app_board system/power_mgr system/engine_manager services/net_client services/audio_focus services/audio_player services/radio services/web_gamepad services/wifi_manager services/hw_cfg services/svc_log services/svc_rtc services/svc_time services/vibrator services/haptic drivers/board_pins drivers/touch_panel drivers/espsdr drivers/gps engines/gam4980 engines/book_reader ui/ui_common ui/wallpapers ui/virtual_keys; do
     rsync -a "$src/components/$component/" "$mirror/components/$component/"
 done
 cp "$src/CMakeLists.txt" "$mirror/CMakeLists.txt"

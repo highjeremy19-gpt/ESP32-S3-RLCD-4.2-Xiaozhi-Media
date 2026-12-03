@@ -16,6 +16,22 @@ static music_track_t read(const std::string &data, const char *name="周杰伦 -
 }
 int main() {
     auto t=read(""); assert(!strcmp(t.title,"夜曲")); assert(!strcmp(t.artist,"周杰伦"));
+    // Some Chinese MP3s label GBK bytes as ISO-8859-1. Keep the filename
+    // rather than replace it with invisible Latin-1/C1 characters.
+    for (auto raw : {"\0\xd4\xb0\xd3\xce\xbb\xe1"s,
+                     "\0\xb8\xe6\xb0\xd7\xc6\xf8\xc7\xf2"s}) {
+        std::string body=frame("TIT2",raw,3), header="ID3\3\0\0"s;
+        size4(header,body.size(),true);
+        t=read(header+body,"《园游会》-周杰伦.mp3");
+        auto fallback=read("","《园游会》-周杰伦.mp3");
+        assert(!strcmp(t.title,fallback.title));
+    }
+    // UTF-8 written under encoding 0 can be decoded without guessing GBK.
+    {
+        std::string body=frame("TIT2",std::string(1,0)+"告白气球",3), header="ID3\3\0\0"s;
+        size4(header,body.size(),true); t=read(header+body);
+        assert(!strcmp(t.title,"告白气球"));
+    }
     for (int v : {3,4}) {
         std::string body=frame("TIT2",std::string(1,3)+"晴天",v)+frame("TPE1",std::string(1,3)+"周杰伦",v)+frame("TALB",std::string(1,3)+"叶惠美",v);
         std::string tag="ID3"; tag+=char(v); tag+='\0'; tag+='\0'; size4(tag,body.size(),true);

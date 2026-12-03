@@ -123,6 +123,7 @@ static bool s_hw_initialized = false;
 static bool s_stop_requested = false;
 static int  s_progress = 0;
 static int64_t s_file_size = 0;
+static int64_t s_mp3_audio_offset = 0;
 static int64_t s_elapsed_samples = 0;
 static int64_t s_total_samples = 0;
 static int  s_mp3_sample_rate = 0;
@@ -1076,16 +1077,24 @@ static int64_t estimate_total_samples(FILE *f, int64_t file_size) {
     if (!buf) buf = malloc(16384);
     if (!buf) return 0;
 
-    fseek(f, 0, SEEK_SET);
-    int n = fread(buf, 1, 16384, f);
-    if (n < 100) { free(buf); return 0; }
-
-    int meta_size = 0;
-    if (n >= 10 && buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3') {
+    if (fseek(f, 0, SEEK_SET)) { free(buf); return 0; }
+    int n = fread(buf, 1, 10, f);
+    int64_t meta_size = 0;
+    if (n == 10 && buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3' &&
+        !(buf[6] & 0x80) && !(buf[7] & 0x80) &&
+        !(buf[8] & 0x80) && !(buf[9] & 0x80)) {
         uint32_t id3_sz = ((uint32_t)buf[6] << 21) | ((uint32_t)buf[7] << 14) |
                           ((uint32_t)buf[8] << 7) | buf[9];
         meta_size = 10 + id3_sz;
+        if (buf[3] == 4 && (buf[5] & 0x10)) meta_size += 10; /* v2.4 footer */
     }
+    /* Read audio after the complete tag, even when artwork is larger than
+     * the scan buffer. Scanning only the file's first 16 KiB left duration
+     * and progress at zero for tagged MP3s. */
+    if (meta_size >= file_size || fseek(f, (long)meta_size, SEEK_SET)) { free(buf); return 0; }
+    s_mp3_audio_offset = meta_size;
+    n = fread(buf, 1, 16384, f);
+    if (n < 4) { free(buf); return 0; }
 
     mp3dec_t *decoder = heap_caps_malloc(sizeof(mp3dec_t), MALLOC_CAP_SPIRAM);
     if (!decoder) decoder = malloc(sizeof(mp3dec_t));
@@ -1097,7 +1106,7 @@ static int64_t estimate_total_samples(FILE *f, int64_t file_size) {
     int frame_count = 0;
     int sample_rate = 0;
     int first_frame_off = -1;
-    int pos = meta_size;
+    int pos = 0;
 
     while (pos < n - 4 && frame_count < 16) {
         if (buf[pos] != 0xFF || (buf[pos+1] & 0xE0) != 0xE0) {
@@ -1130,7 +1139,8 @@ static int64_t estimate_total_samples(FILE *f, int64_t file_size) {
         return 0;
     }
 
-    int64_t audio_data_offset = (first_frame_off < 0) ? 0 : first_frame_off;
+    int64_t audio_data_offset = meta_size + ((first_frame_off < 0) ? 0 : first_frame_off);
+    s_mp3_audio_offset = audio_data_offset;
     int64_t audio_data_size = file_size - audio_data_offset;
     if (audio_data_size <= 0) { free(decoder); return 0; }
 
@@ -1150,6 +1160,23 @@ static int64_t estimate_total_samples(FILE *f, int64_t file_size) {
     s_mp3_sample_rate = sample_rate;
     free(decoder);
     return total_samples;
+}
+
+static void mp3_update_progress(int samples)
+{
+    s_elapsed_samples += samples;
+    if (s_total_samples > 0) {
+        s_progress = (int)((s_elapsed_samples * 1000) / s_total_samples);
+    } else if (s_mp3_file && s_file_size > s_mp3_audio_offset) {
+        /* Exclude unread buffered bytes and ID3 artwork. This is approximate
+         * for VBR, but still follows decoded audio if duration is unavailable. */
+        int64_t consumed = (int64_t)ftell(s_mp3_file) - s_mp3_buf_len + s_mp3_buf_pos;
+        if (consumed >= s_mp3_audio_offset)
+            s_progress = (int)((consumed - s_mp3_audio_offset) * 1000 /
+                               (s_file_size - s_mp3_audio_offset));
+    }
+    if (s_progress < 0) s_progress = 0;
+    if (s_progress > 1000) s_progress = 1000;
 }
 
 /* ============ 播放任务 ============ */
@@ -1231,7 +1258,7 @@ static void audio_play_task(void *arg) {
      *   ⛔ 禁止搬回 audio_player_play() 或任何小栈任务。 */
     if (s_mp3_file) {
         s_total_samples = estimate_total_samples(s_mp3_file, s_file_size);
-        fseek(s_mp3_file, 0, SEEK_SET);   /* 估算读过文件头，复位到开头再解码 */
+        fseek(s_mp3_file, (long)s_mp3_audio_offset, SEEK_SET);
         s_mp3_buf_pos = 0;
         s_mp3_buf_len = 0;
     }
@@ -1282,7 +1309,8 @@ static void audio_play_task(void *arg) {
         /* 跳转 seek: OS 线程置请求, 本任务在此(播放/暂停均可)执行, 避免竞态.
          * fseek 到目标字节 + 清空解码缓冲, 解码循环随后自动逐字节帧同步重对齐. */
         if (s_seek_req_progress >= 0) {
-            int64_t target = (int64_t)s_seek_req_progress * s_file_size / 1000;
+            int64_t target = s_mp3_audio_offset + (int64_t)s_seek_req_progress *
+                             (s_file_size - s_mp3_audio_offset) / 1000;
             fseek(s_mp3_file, target, SEEK_SET);
             s_mp3_buf_len = 0;
             s_mp3_buf_pos = 0;
@@ -1379,6 +1407,7 @@ static void audio_play_task(void *arg) {
                  *   这里改成**首帧也统一重配时钟**（先 disable 再 reconfig 再 enable）。 */
                 i2s_tx_disable();
                 current_sample_rate = info.hz;
+                s_mp3_sample_rate = info.hz;
                 ESP_LOGI(TAG, "\u91C7\u6837\u7387: %d Hz, \u58F0\u9053: %d, \u5E27\u5B57\u8282: %d", info.hz, info.channels, info.frame_bytes);
                 if (first_frame) {
                     first_frame = false;
@@ -1444,11 +1473,7 @@ static void audio_play_task(void *arg) {
                 vTaskDelay(pdMS_TO_TICKS(10));
             }
 
-            s_elapsed_samples += samples;
-            if (s_total_samples > 0) {
-                s_progress = (int)((s_elapsed_samples * 1000) / s_total_samples);
-                if (s_progress > 1000) s_progress = 1000;
-            }
+            mp3_update_progress(samples);
         }
     }
 
@@ -1742,6 +1767,8 @@ int audio_player_play(const char *filepath) {
     s_file_size = ftell(s_mp3_file);
     fseek(s_mp3_file, 0, SEEK_SET);
     s_progress = 0;
+    s_mp3_audio_offset = 0;
+    s_mp3_sample_rate = 0;
     s_elapsed_samples = 0;
     s_natural_end = false;
     s_seek_req_progress = -1;
@@ -1989,6 +2016,23 @@ int audio_player_get_progress(void) {
     return s_progress;
 }
 
+bool audio_player_get_time_sec(int *elapsed_sec, int *total_sec) {
+    int sr = s_mp3_sample_rate;
+    int64_t el = s_elapsed_samples;
+    int64_t tot = s_total_samples;
+    if (!s_task_handle || sr <= 0) {
+        if (elapsed_sec) *elapsed_sec = 0;
+        if (total_sec) *total_sec = 0;
+        return false;
+    }
+    int e_s = (el > 0) ? (int)(el / sr) : 0;
+    int t_s = (tot > 0) ? (int)(tot / sr) : 0;
+    if (t_s > 0 && e_s > t_s) e_s = t_s;
+    if (elapsed_sec) *elapsed_sec = e_s;
+    if (total_sec) *total_sec = t_s;
+    return true;
+}
+
 /* V9.1: 跳转播放进度 (0..1000 千分比). 仅在播放/暂停中有效; 置请求标志,
  * 由解码任务循环内安全执行 fseek + 清空缓冲, 随后自动帧同步重对齐 (CBR 精确, VBR 近似). */
 void audio_player_seek_to(int progress_0_1000) {
@@ -1996,6 +2040,23 @@ void audio_player_seek_to(int progress_0_1000) {
     if (progress_0_1000 > 1000) progress_0_1000 = 1000;
     if (!s_task_handle || !s_mp3_file) return;   /* 未在播放无法跳转 */
     s_seek_req_progress = progress_0_1000;
+}
+
+bool audio_player_seek_delta_sec(int delta_sec) {
+    if (!s_task_handle || !s_mp3_file) return false;
+    int el = 0, tot = 0;
+    if (audio_player_get_time_sec(&el, &tot) && tot > 0) {
+        int target_sec = el + delta_sec;
+        if (target_sec < 0) target_sec = 0;
+        if (target_sec >= tot) target_sec = tot - 1;
+        int prog = (int)((int64_t)target_sec * 1000 / tot);
+        audio_player_seek_to(prog);
+        return true;
+    }
+    /* 总时长未知时按 ±5% 千分比兜底 */
+    int prog = s_progress + (delta_sec >= 0 ? 50 : -50);
+    audio_player_seek_to(prog);
+    return true;
 }
 
 uint32_t audio_player_get_playback_id(void) {

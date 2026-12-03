@@ -21,20 +21,29 @@ def function(name):
     return block(music, match.start())
 
 prefix = r'''#include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 struct ui_ctx_t {bool needs_redraw;};
 enum os_action_t {OS_ACTION_UP,OS_ACTION_DOWN,OS_ACTION_LEFT,OS_ACTION_RIGHT,
  OS_ACTION_LONG_LEFT,OS_ACTION_CONFIRM,OS_ACTION_LONG_PRESS,OS_ACTION_BACK};
 enum audio_state_t {AUDIO_STATE_PLAYING,AUDIO_STATE_PAUSED,AUDIO_STATE_STOPPED};
 int s_count=3,s_current=0,s_sel=0,s_sc=0,s_loop_mode=0;
 bool s_in_player=true;
+bool radio_app_audio_acquire(int){return true;}
 audio_state_t state=AUDIO_STATE_PLAYING;
 int played=-1,stops=0,pops=0,depth=1,wheels=0;
+uint32_t s_sleep_end_ms=0;
+int s_sleep_preset_idx=0,seek_delta=0,rescans=0;
+bool seek_ok=true;
+uint32_t os_millis() {return 1000;}
+bool audio_player_seek_delta_sec(int delta) {seek_delta=delta;return seek_ok;}
+void mp3_rescan_keep_current() {++rescans;}
 const char *s_loop_toast[]={"single","list","random"};
-char labels[6][64];
+char labels[8][64];
 static void mp3_menu_cb(ui_ctx_t*,int,void*);
-struct os_dlg_stack_t {int count=6; char items[6][64]{};void(*cb)(ui_ctx_t*,int,void*)=mp3_menu_cb;};
+struct os_dlg_stack_t {int count=8; char items[8][64]{};void(*cb)(ui_ctx_t*,int,void*)=mp3_menu_cb;};
 os_dlg_stack_t parent;
 os_dlg_stack_t *os_dialog_top_mut(ui_ctx_t*) {return depth>0?&parent:nullptr;}
 int volume=50; bool muted=false;
@@ -46,7 +55,8 @@ void mp3_loop_mode_next() {s_loop_mode=(s_loop_mode+1)%3;}
 void os_dialog_pop(ui_ctx_t*) {--depth;}
 void os_dialog_clear_all(ui_ctx_t*) {depth=0;}
 void os_pop(ui_ctx_t*) {++pops;}
-void os_dialog_toast(ui_ctx_t*,const char*) {}
+char toast[96];
+void os_dialog_toast(ui_ctx_t*,const char *text) {snprintf(toast,sizeof(toast),"%s",text);}
 void audio_player_stop() {++stops;state=AUDIO_STATE_STOPPED;}
 void music_cancel_pending_playback() {}
 int mp3_play_at(int i) {played=s_current=i;state=AUDIO_STATE_PLAYING;s_in_player=true;return 0;}
@@ -61,7 +71,7 @@ void mp3_open_vol_wheel(ui_ctx_t*) {++wheels;++depth;}
 void mp3_exit_confirm(ui_ctx_t*) {}
 void os_dialog_list(ui_ctx_t*,const char*,const char **items,int n,int,
  void(*)(ui_ctx_t*,int,void*),void*) {
- assert(n==6);for(int i=0;i<n;++i)snprintf(labels[i],64,"%s",items[i]);
+ assert(n==8);for(int i=0;i<n;++i)snprintf(labels[i],64,"%s",items[i]);
 }
 static void mp3_open_menu(ui_ctx_t*);
 '''
@@ -84,13 +94,28 @@ int main() {
  p_mp3_action(&ctx,OS_ACTION_DOWN);p_mp3_action(&ctx,OS_ACTION_DOWN);
  assert(s_sel==0 && s_current==1 && played==1);
  mp3_open_menu(&ctx);
- assert(!strcmp(labels[0],"后台续播") && !strcmp(labels[1],"停止退出"));
- mp3_menu_cb(&ctx,3,nullptr);assert(depth==2 && wheels==1 && pops==0);
+ assert(!strncmp(labels[0],"音量:",7) && !strcmp(labels[6],"后台续播") && !strcmp(labels[7],"停止退出"));
+ assert(!strcmp(labels[2],"快进 +15秒") && !strcmp(labels[3],"快退 -15秒"));
+ assert(!strcmp(labels[4],"定时: 关") && !strcmp(labels[5],"刷新曲库"));
+ for(int i=0;i<8;++i){assert(!strstr(labels[i],"上一曲")&&!strstr(labels[i],"下一曲"));}
+ mp3_menu_cb(&ctx,0,nullptr);assert(depth==2 && wheels==1 && pops==0);
  mp3_vol_wheel_cb(&ctx,7,nullptr);assert(depth==1 && volume==70 && !muted);
- assert(!strcmp(parent.items[3],"音量: 7档"));
+ assert(!strcmp(parent.items[0],"音量: 7档"));
  depth=2;mp3_vol_wheel_cb(&ctx,0,nullptr);assert(depth==1 && muted);
- depth=1;mp3_menu_cb(&ctx,0,nullptr);assert(depth==0 && pops==1 && stops==0);
- depth=1;mp3_menu_cb(&ctx,1,nullptr);assert(depth==0 && pops==2 && stops==1);
+ depth=1;mp3_menu_cb(&ctx,1,nullptr);assert(depth==0 && s_loop_mode==1 && pops==0 && stops==0);
+ depth=1;mp3_menu_cb(&ctx,2,nullptr);assert(depth==0 && seek_delta==15 && pops==0 && stops==0);
+ depth=1;mp3_menu_cb(&ctx,3,nullptr);assert(depth==0 && seek_delta==-15);
+ seek_ok=false;depth=1;mp3_menu_cb(&ctx,2,nullptr);assert(strstr(toast,"不可快进"));seek_ok=true;
+ for(int minutes : {15,30,60,0}) {
+  depth=1;mp3_menu_cb(&ctx,4,nullptr);assert(depth==0);
+  assert(s_sleep_end_ms==(minutes?os_millis()+uint32_t(minutes)*60000u:0));
+  mp3_open_menu(&ctx);assert(strstr(labels[4],minutes?"剩":"关"));
+ }
+ depth=1;mp3_menu_cb(&ctx,5,nullptr);assert(depth==0 && rescans==1);
+ depth=1;mp3_menu_cb(&ctx,6,nullptr);assert(depth==0 && pops==1 && stops==0);
+ depth=1;mp3_menu_cb(&ctx,4,nullptr);assert(s_sleep_end_ms!=0);
+ depth=1;mp3_menu_cb(&ctx,7,nullptr);assert(depth==0 && pops==2 && stops==1);
+ assert(s_sleep_end_ms==0 && s_sleep_preset_idx==0);
  s_count=0;played=-1;p_mp3_action(&ctx,OS_ACTION_DOWN);
  p_mp3_action(&ctx,OS_ACTION_CONFIRM);assert(played==-1);
  puts("music selection/menu: PASS");
@@ -105,7 +130,7 @@ int step=0;bool muted=false;
 int audio_player_get_volume() {return step;}
 int audio_player_vol_to_step(int value) {return value;}
 bool audio_player_is_muted() {return muted;}
-''' + block(music,music.index('static const uint8_t *mp3_volume_icon_bitmap(')) + '\nstruct ui_ctx_t {bool needs_redraw;};\nvoid poll_volume(ui_ctx_t *ctx) {\n' + music[music.index('    static const uint8_t *last_volume_icon = NULL;'):music.index('    if (st == AUDIO_STATE_PLAYING || s_vol_slider) {',music.index('static void p_mp3_poll('))] + '}\n' + r'''
+''' + block(music,music.index('static const uint8_t *mp3_volume_icon_bitmap(')) + '\nstruct ui_ctx_t {bool needs_redraw;};\nvoid poll_volume(ui_ctx_t *ctx) {\n' + music[music.index('    static const uint8_t *last_volume_icon = NULL;'):music.index('    static uint32_t last_animation_ms;',music.index('static void p_mp3_poll('))] + '}\n' + r'''
 int main() {
  assert(mp3_volume_icon_bitmap()==mp3_icon_vol_mute_32);
  step=1;auto low=mp3_volume_icon_bitmap();assert(low==mp3_icon_vol_low_32);

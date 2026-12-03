@@ -141,9 +141,15 @@ const char *audio_player_get_filename(void);
 /* 获取播放进度 (0-1000, 千分比) */
 int audio_player_get_progress(void);
 
+/* 获取当前已播时长与总时长 (秒). 未知时 total_sec = 0; 返回是否有效 */
+bool audio_player_get_time_sec(int *elapsed_sec, int *total_sec);
+
 /* 跳转播放进度 (0..1000 千分比). 仅在播放/暂停中有效; 任务循环内安全执行, 自动帧同步.
  * CBR 精确, VBR 近似. */
 void audio_player_seek_to(int progress_0_1000);
+
+/* 相对快进/快退 delta_sec 秒 (正数快进, 负数快退). 仅在播放/暂停且已知总时长时有效. */
+bool audio_player_seek_delta_sec(int delta_sec);
 
 /* 上一曲是否"自然播放结束" (非用户停止). 一次性消费: 读取即清零.
  * 供播放器页面实现单曲/列表/随机循环自动切歌. */

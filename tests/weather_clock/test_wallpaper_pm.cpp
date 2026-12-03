@@ -2,6 +2,7 @@
 #include "wp_pm_indicator.h"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 
 int main()
 {
@@ -22,6 +23,17 @@ int main()
     // A wallpaper may sleep on battery, with headroom for TLS CPU locks.
     auto pm = wp_pm_policy(true, -1, false, true, false, 61000);
     assert(pm.max_mhz == 240 && pm.min_mhz == 80 && pm.light_sleep);
+    // Exercise USB disconnect/confirmation and radio activity across boot grace.
+    for (bool wallpaper : {false, true})
+        for (bool usb : {false, true})
+            for (bool confirmed : {false, true})
+                for (bool busy : {false, true})
+                    for (int64_t uptime : {0LL, 59999LL, 61000LL, 311164LL}) {
+                        auto automatic = wp_pm_policy(wallpaper, -1, usb, confirmed, busy, uptime);
+                        bool expected = wallpaper && !usb && confirmed && !busy && uptime >= 60000;
+                        assert(automatic.light_sleep == expected);
+                        assert(automatic.max_mhz == 240 && automatic.min_mhz == 80);
+                    }
     assert(!wp_pm_policy(true, -1, true, false, false, 61000).light_sleep);
     assert(!wp_pm_policy(true, -1, false, false, false, 61000).light_sleep);
     assert(!wp_pm_policy(true, -1, false, true, false, 59999).light_sleep);
