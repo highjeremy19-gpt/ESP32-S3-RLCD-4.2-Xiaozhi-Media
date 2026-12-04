@@ -115,6 +115,8 @@ void       st7305_set_flush_blocked(bool block);
  * 页面照常重绘、但每一次 st7305_flush 都被静默丢弃 ⇒ 画面停止更新。 */
 bool       st7305_get_flush_blocked(void);
 esp_err_t  st7305_flush_override(st7305_handle_t *dev);
+/* 静态壁纸送屏：绕过门禁，保留调用方设置的 HPM/LPM 档位。 */
+esp_err_t  st7305_flush_override_keep_mode(st7305_handle_t *dev);
 
 /* 软件旋转整帧输出 (电子书阅读器用, 主菜单始终保持横屏)
  * rot: 0=上(横屏原样), 1=下(180°), 2=左(90°逆时针, 竖屏), 3=右(90°顺时针, 竖屏)

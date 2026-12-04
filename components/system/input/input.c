@@ -249,7 +249,7 @@ static void IRAM_ATTR input_key_edge_isr(void *arg)
 static void IRAM_ATTR pwr_int_isr(void *arg)
 {
     (void)arg;
-    int lvl = gpio_get_level((gpio_num_t)s_pwr_gpio_cached);
+    int lvl = (s_pwr_gpio_cached >= 0) ? gpio_ll_get_level(&GPIO, (gpio_num_t)s_pwr_gpio_cached) : 1;
     int64_t t = esp_timer_get_time();
     if (lvl == 0) s_pwr_edge_down_us = t;
     else          s_pwr_edge_up_us   = t;
@@ -940,7 +940,7 @@ void input_init(void) {
      *   只观测, 不改变按键判定: 记下边沿时刻, 由 tick() 算出"边沿→识别"延迟。 */
     if (BTN_GPIO_PWR >= 0 && BTN_GPIO_PWR != BTN_GPIO_LEFT) {
         s_pwr_gpio_cached = BTN_GPIO_PWR;
-        esp_err_t isr_srv = gpio_install_isr_service(0);   /* 已被别处装过返回 INVALID_STATE, 无害 */
+        esp_err_t isr_srv = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);   /* 已被别处装过返回 INVALID_STATE, 无害 */
         if (isr_srv != ESP_OK && isr_srv != ESP_ERR_INVALID_STATE) {
             ESP_LOGW(TAG, "GPIO ISR 服务安装失败: %s", esp_err_to_name(isr_srv));
         } else {
@@ -1126,8 +1126,8 @@ static menu_action_t key_q_pop(const char **name)
  *     使真实按住 30~40ms 即稳定生效(与原 5ms 周期时的 30~35ms 基本一致)。
  *     10ms 仍 > IDLE_TIME_BEFORE_SLEEP(8 tick = 8ms), 浅睡窗口保留(约 2ms/10ms);
  *     若要换回更省的 30ms, 必须同时把 DEBOUNCE_MS 调小, 否则本条失效会重现。 */
-#define KEY_IDLE_MS        10    /* 轮询降级周期 (中断不可用时回退) */
-#define KEY_IRQ_IDLE_MS    1000  /* 中断就绪时的最长兜底等待 (物理键边沿 <1ms 立即唤醒) */
+#define KEY_IDLE_MS        10     /* 轮询降级周期 (中断不可用时回退) */
+#define KEY_IRQ_IDLE_MS    10000  /* 中断就绪时的最长兜底等待 (物理键边沿 <1ms 硬件直接唤醒) */
 #define KEY_FAST_HOLD_MS   400   /* 动作后继续快档的时间(连击/连按跟手) */
 static void input_key_arm_wakeup_irqs(void)
 {
@@ -1146,7 +1146,7 @@ static void input_key_task(void *arg)
     (void)arg;
     s_key_task_handle = xTaskGetCurrentTaskHandle();
     {
-        esp_err_t isr_srv = gpio_install_isr_service(0);
+        esp_err_t isr_srv = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
         bool all_ok = (isr_srv == ESP_OK || isr_srv == ESP_ERR_INVALID_STATE);
         int valid_btns = 0;
         for (int i = 0; all_ok && i < 3; i++) {

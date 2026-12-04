@@ -9,6 +9,7 @@ extern "C" {
 bool pomodoro_control(const char *action, uint32_t duration_seconds, char *reply, size_t cap);
 // Main task only, including while the screensaver bypasses normal OS services.
 void pomodoro_background_tick(void);
+bool pomodoro_is_active(void);
 #ifdef __cplusplus
 }
 #endif

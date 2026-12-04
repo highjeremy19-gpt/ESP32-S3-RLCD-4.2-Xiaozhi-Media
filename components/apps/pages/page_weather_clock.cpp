@@ -570,7 +570,8 @@ const os_service_t service={.name="weather_clock",.tick=tick,.render=nullptr,.to
 Model *ss_model=nullptr;
 int ss_render_page(st7305_handle_t *lcd,uint32_t now_ms,Page page) {
     if(!lcd || !ss_model)return 0;
-    static time_t last_sec=0;
+    static time_t last_min=-1;
+    static uint32_t last_session=0;
     static unsigned last_power=~0u;
     static unsigned last_connections=~0u;
     static time_t last_weather_at=0;
@@ -578,7 +579,7 @@ int ss_render_page(st7305_handle_t *lcd,uint32_t now_ms,Page page) {
     static uint32_t next_sample=0;
     static bool had_prev=false;
     static float prev_t=0,prev_h=0;
-    bool sampled=false;
+    bool sensor_changed=false;
     if(next_sample==0 || int32_t(now_ms-next_sample)>=0) {
         float t=0,h=0;
         bool ok=false;
@@ -591,8 +592,12 @@ int ss_render_page(st7305_handle_t *lcd,uint32_t now_ms,Page page) {
             t=cached_temp_x100.load(std::memory_order_relaxed)/100.f;
             h=cached_humi_x100.load(std::memory_order_relaxed)/100.f;
         }
+        if(ok != ss_model->sensor_valid) sensor_changed=true;
         ss_model->sensor_valid=ok;
         if(ok) {
+            if(!had_prev || std::fabs(t-prev_t)>=0.05f || std::fabs(h-prev_h)>=0.5f) {
+                sensor_changed=true;
+            }
             if(had_prev) {
                 ss_model->history.temperature_trend=(t-prev_t>0.15f)?1:((t-prev_t<-0.15f)?-1:0);
                 ss_model->history.humidity_trend=(h-prev_h>0.5f)?1:((h-prev_h<-0.5f)?-1:0);
@@ -600,8 +605,7 @@ int ss_render_page(st7305_handle_t *lcd,uint32_t now_ms,Page page) {
             prev_t=t;prev_h=h;had_prev=true;
             ss_model->temperature=t;ss_model->humidity=h;ss_model->sensor_valid=true;
         }
-        next_sample=now_ms+5000;
-        sampled=true;
+        next_sample=now_ms+60000;
     }
     bool weather_updated=false;
     if(page==Page::Weather && model && model_mutex && xSemaphoreTake(model_mutex,0)==pdTRUE) {
@@ -614,19 +618,24 @@ int ss_render_page(st7305_handle_t *lcd,uint32_t now_ms,Page page) {
         xSemaphoreGive(model_mutex);
     }
     time_t now=std::time(nullptr);
+    time_t cur_min=now/60;
+    uint32_t session=wp_screensaver_session();
     unsigned power=power_status_get();
     unsigned connections=connection_status_get();
     bool wifi_on=wifi_manager_is_enabled();
     bool online=wifi_manager_is_connected();
     static bool last_wifi_on=true, last_online=false;
-    if(!sampled && !weather_updated && now==last_sec && page==last_page && power==last_power && connections==last_connections &&
+    if(!sensor_changed && !weather_updated && session==last_session && cur_min==last_min &&
+       page==last_page && power==last_power && connections==last_connections &&
        wifi_on==last_wifi_on && online==last_online)return 0;
+    last_session=session;
     last_power=power;
     last_connections=connections;
     last_wifi_on=wifi_on;
     last_online=online;
-    last_sec=now;last_page=page;
+    last_min=cur_min;last_page=page;
     ss_model->page=page;
+    ss_model->hide_seconds=true;
     ss_model->now=now;
     localtime_r(&now,&ss_model->local);
     ss_model->time_valid=cached_time_valid.load(std::memory_order_relaxed);

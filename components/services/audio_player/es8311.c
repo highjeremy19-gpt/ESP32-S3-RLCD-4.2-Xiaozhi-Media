@@ -16,6 +16,7 @@ static i2c_port_t s_i2c_port = I2C_NUM_0;
 static SemaphoreHandle_t s_i2c_mutex = NULL;
 static bool s_initialized = false;
 static bool s_started = false;
+static bool s_suspended = false;
 /* 芯片是否真实存在 (I2C 探测到才为 true). 部分机型主板未焊 ES8311,
  * 此时所有寄存器读写都应跳过, 避免报错刷屏. */
 static bool s_present = false;
@@ -261,6 +262,7 @@ int es8311_init(int sda, int scl) {
 
     /* 初始化完成, s_started=false 表示未进入播放状态 */
     s_started = false;
+    s_suspended = false;
     s_initialized = true;
     ESP_LOGI(TAG, "ES8311 初始化完成 (等待播放时调用 start)");
     return 0;
@@ -293,6 +295,7 @@ int es8311_start(void) {
 
     /* 6. 模拟供电 (关键!) */
     es8311_write_reg(0x0D, 0x01);  /* Power up DAC ref, VMID normal */
+    es8311_write_reg(0x13, 0x10);  /* HP drive enable (line out, 从 suspend 唤醒恢复) */
 
     /* 7. ADC 配置 (DAC 模式下非必须) */
     es8311_write_reg(0x15, 0x40);  /* ADC_REG15 */
@@ -304,6 +307,7 @@ int es8311_start(void) {
     es8311_write_reg(0x45, 0x00);  /* GPIO_REG45 */
 
     s_started = true;
+    s_suspended = false;
     ESP_LOGI(TAG, "ES8311 播放启动完成");
     return 0;
 }
@@ -391,6 +395,24 @@ int es8311_set_volume(int percent) {
         if (reg < 1) reg = 1;
     }
     return es8311_write_reg(0x32, (uint8_t)reg) == ESP_OK ? 0 : -1;
+}
+
+void es8311_suspend(void) {
+    if (!s_initialized || !s_present || s_suspended) return;
+    /* 空闲挂起: 关断 DAC/ADC 模拟基准与芯片主电源 (省去 5~10mA 常驻静态电流),
+     * 故意保留 s_initialized=true 以免影响同 I2C 总线上的 SHTC3 温湿度读取;
+     * s_started 清 false, 下次出声由 es8311_ensure_running() / es8311_start() 自动唤醒。 */
+    es8311_write_reg(0x32, 0x00);  /* DAC mute */
+    es8311_write_reg(0x0E, 0xFF);  /* Power down analog PGA/ADC/DAC modulator */
+    es8311_write_reg(0x12, 0x02);  /* Power down DAC */
+    es8311_write_reg(0x13, 0x00);  /* Disable HP output drive */
+    es8311_write_reg(0x14, 0x00);  /* Disconnect analog output */
+    es8311_write_reg(0x0D, 0xFA);  /* Power down VMID & analog reference */
+    es8311_write_reg(0x01, 0x00);  /* Gate internal clocks */
+    es8311_write_reg(0x00, 0x00);  /* Chip power down */
+    s_started = false;
+    s_suspended = true;
+    ESP_LOGI(TAG, "ES8311 已进入低功耗挂起 (suspend)");
 }
 
 void es8311_shutdown(void) {

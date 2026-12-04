@@ -789,7 +789,7 @@ static uint8_t *tx_chunk_get(void)
     return s_tx_chunk;
 }
 
-static esp_err_t st7305_flush_from_raw(st7305_handle_t *dev, const uint8_t *fb); /* 前向声明 */
+static esp_err_t st7305_flush_from_raw(st7305_handle_t *dev, const uint8_t *fb, bool keep_mode); /* 前向声明 */
 #ifdef LINTOS_EMU_MODE
 /* ★ 2026-10-25 [LINTOS] 模拟器帧导出：esp-emu 没有屏幕输出（官方 Issue #5 尚未实现
  *   SPI 事务桥接），所以把整帧 1bpp framebuffer 直接从 stdout 吐出去，
@@ -820,12 +820,17 @@ esp_err_t st7305_flush_from(st7305_handle_t *dev, const uint8_t *fb) {
     lintos_emu_fb_dump(fb, 400, 300);     /* 模拟器: 每帧导出到 UART */
     return ESP_OK;
 #endif
-    return st7305_flush_from_raw(dev, fb);
+    return st7305_flush_from_raw(dev, fb, false);
 }
 /* 屏保壁纸独占强刷: 不受门禁限制 (屏保期间唯一允许写屏的通道) */
 esp_err_t st7305_flush_override(st7305_handle_t *dev) {
     if (!dev || !dev->fb) return ESP_ERR_INVALID_ARG;
-    return st7305_flush_from_raw(dev, dev->fb);
+    return st7305_flush_from_raw(dev, dev->fb, false);
+}
+
+esp_err_t st7305_flush_override_keep_mode(st7305_handle_t *dev) {
+    if (!dev || !dev->fb) return ESP_ERR_INVALID_ARG;
+    return st7305_flush_from_raw(dev, dev->fb, true);
 }
 
 /* ★★ 2026-10-30 修复「阅读器竖屏后进系统休眠 → 方向错/残影/图标缺半边」★★
@@ -943,7 +948,7 @@ static void panel_soft_recover(st7305_handle_t *dev)
     s_recovering = false;
 }
 
-static esp_err_t st7305_flush_from_raw(st7305_handle_t *dev, const uint8_t *fb) {
+static esp_err_t st7305_flush_from_raw(st7305_handle_t *dev, const uint8_t *fb, bool keep_mode) {
     if (!dev || !fb) return ESP_ERR_INVALID_ARG;
     s_last_sum_valid = false;          /* 绕过缓存的送屏 → 指纹作废 */
     s_last_psum_valid = false;         /* 竖屏指纹同理(这个函数在文件后段, 前面已前置声明) */
@@ -961,7 +966,7 @@ static esp_err_t st7305_flush_from_raw(st7305_handle_t *dev, const uint8_t *fb) 
             }
         }
     }
-    if (s_lpm_on && s_lpm_force != 1) st7305_set_lpm(dev, false);   /* set_lpm 自己拿锁 */
+    if (s_lpm_on && s_lpm_force != 1 && !keep_mode) st7305_set_lpm(dev, false);   /* set_lpm 自己拿锁 */
 
 #if FLUSH_MIN_MS > 0
     /* 限速到 16fps: 太近直接跳过这一帧(内容还在 fb 里, 下一帧会带上最新内容一起送)。

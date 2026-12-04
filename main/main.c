@@ -546,17 +546,26 @@ static void os_shell_loop(ui_ctx_t *ctx) {
                 last_input_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
                 os_handle_action(ctx, OS_ACTION_CONFIRM);
             }
+            /* 唤醒动作已解除屏保，立即回页面循环，避免继续等待屏保的后台期限。 */
+            if (!os_screensaver_active()) continue;
             /* 屏保态下由主任务 (内部 RAM 栈) 按期限驱动后台任务 (天气/番茄钟/音乐/闹钟) */
             extern bool music_is_active_playback(void);
             extern bool alarm_is_ringing(void);
-            bool ss_busy = any_hw || !ss_keys_released ||
+            extern bool pomodoro_is_active(void);
+            bool ss_busy = any_hw || !ss_keys_released || pomodoro_is_active() ||
+                           wifi_manager_is_enabled() ||
                            music_is_active_playback() || radio_app_active() || alarm_is_ringing();
-            uint32_t bg_period_ms = ss_busy ? 200u : 1000u;
+            uint32_t bg_period_ms = ss_busy ? 200u : 10000u;
+            struct timeval tv_ss = {0, 0};
+            bool tv_ok = (gettimeofday(&tv_ss, NULL) == 0 && tv_ss.tv_sec > 1700000000);
+            static time_t s_wc_last_min = -1;
             static uint32_t s_wc_ss_ms = 0;
             uint32_t now_ss_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
             uint32_t elapsed_bg = (uint32_t)(now_ss_ms - s_wc_ss_ms);
-            if (elapsed_bg >= bg_period_ms) {
+            bool min_rolled = tv_ok && ((tv_ss.tv_sec / 60) != s_wc_last_min);
+            if (min_rolled || elapsed_bg >= bg_period_ms) {
                 s_wc_ss_ms = now_ss_ms;
+                if (tv_ok) s_wc_last_min = tv_ss.tv_sec / 60;
                 extern void weather_clock_background_tick(void);
                 weather_clock_background_tick();
                 extern void pomodoro_background_tick(void);
@@ -573,11 +582,16 @@ static void os_shell_loop(ui_ctx_t *ctx) {
                 }
                 elapsed_bg = 0;
             }
-            /* ★ T4: 屏保空闲时按距下次后台期限等待 (最长 1000ms)，拉长连续浅睡窗口；
+            /* ★ T4+: 屏保空闲时按距下次整分/后台期限等待 (最长 10000ms)，大幅拉长连续浅睡窗口；
              *   物理键/手柄边沿仍通过 xTaskNotifyGive <1ms 立即唤醒主任务。 */
             uint32_t wait_ms = ss_busy ? 32u : (bg_period_ms - elapsed_bg);
+            if (!ss_busy && tv_ok) {
+                uint32_t into_ms = (uint32_t)((tv_ss.tv_sec % 60) * 1000 + tv_ss.tv_usec / 1000);
+                uint32_t to_min = (into_ms < 60000u) ? (60000u - into_ms + 30u) : 1000u;
+                if (to_min < wait_ms) wait_ms = to_min;
+            }
             if (wait_ms < 32u) wait_ms = 32u;
-            if (wait_ms > 1000u) wait_ms = 1000u;
+            if (wait_ms > 10000u) wait_ms = 10000u;
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
             continue;
         }

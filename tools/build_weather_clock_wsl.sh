@@ -10,15 +10,12 @@ export TMPDIR="${WEATHER_TMPDIR:-/root/esp/rlcd-build-tmp}"
 export PATH="${TOOLCHAIN_BIN_DIR:-/root/.espressif/tools/xtensa-esp-elf/esp-15.2.0_20251204/xtensa-esp-elf/bin}:$IDF_PYTHON_ENV_PATH/bin:$PATH"
 test -d "$mirror/.git" || { echo "Prepare an isolated Linux clone at WEATHER_BUILD_DIR first" >&2; exit 1; }
 mkdir -p "$TMPDIR"
-for component in libs/power_status apps system/os system/input system/app_board system/power_mgr system/engine_manager services/net_client services/audio_focus services/audio_player services/radio services/web_gamepad services/wifi_manager services/hw_cfg services/svc_log services/svc_rtc services/svc_time services/vibrator services/haptic drivers/board_pins drivers/touch_panel drivers/espsdr drivers/gps engines/gam4980 engines/book_reader ui/ui_common ui/wallpapers ui/virtual_keys; do
+for component in libs/power_status apps system/os system/input system/app_board system/power_mgr system/engine_manager services/net_client services/audio_focus services/audio_player services/radio services/web_gamepad services/wifi_manager services/hw_cfg services/svc_log services/svc_rtc services/svc_time services/vibrator services/haptic drivers/board_pins drivers/st7305 drivers/touch_panel drivers/espsdr drivers/gps engines/gam4980 engines/book_reader ui/ui_common ui/wallpapers ui/virtual_keys; do
     rsync -a "$src/components/$component/" "$mirror/components/$component/"
 done
-cp "$src/CMakeLists.txt" "$mirror/CMakeLists.txt"
-cp "$src/main/CMakeLists.txt" "$mirror/main/CMakeLists.txt"
-cp "$src/main/main.c" "$mirror/main/main.c"
-cp "$src/main/remcon.c" "$mirror/main/remcon.c"
-cp "$src/main/idf_component.yml" "$mirror/main/idf_component.yml"
-cp "$src/tools/partitions.csv" "$mirror/tools/partitions.csv"
+for f in CMakeLists.txt main/CMakeLists.txt main/main.c main/remcon.c main/idf_component.yml tools/partitions.csv; do
+    cmp -s "$src/$f" "$mirror/$f" || cp "$src/$f" "$mirror/$f"
+done
 cd "$mirror"
 set_cfg() {
     local sym="$1" val="$2"
@@ -39,6 +36,9 @@ set_cfg() {
 set_cfg CONFIG_HTTPD_WS_SUPPORT y
 set_cfg CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC y
 set_cfg CONFIG_MBEDTLS_DYNAMIC_BUFFER y
+# Migrate reused configs too: defaults do not replace an existing 4 KiB limit.
+sed -i '/^CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=/d' sdkconfig
+printf '\nCONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384\n' >> sdkconfig
 set_cfg CONFIG_MODEL_IN_FLASH y
 set_cfg CONFIG_SR_WN_WN9S_NIHAOXIAOZHI y
 set_cfg CONFIG_LINTOS_TOUCH n
@@ -50,6 +50,7 @@ set_cfg CONFIG_LINTOS_VIBRATOR n
 set_cfg CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP n
 set_cfg CONFIG_PM_SLP_SPIRAM_HALFSLEEP_ENABLED n
 set_cfg CONFIG_ESP_SLEEP_CACHE_SAFE_ASSERTION y
+set_cfg CONFIG_GPIO_CTRL_FUNC_IN_IRAM y
 set_cfg CONFIG_PM_PROFILING y
 touch components/system/os/kernel/os_version.c
 python "$IDF_PATH/tools/idf.py" build

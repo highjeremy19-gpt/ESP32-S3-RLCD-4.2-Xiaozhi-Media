@@ -16,6 +16,9 @@ int es7210_init(int i2c_port);
 /* 只探测 I2C 地址 (读寄存器 0x00), 不初始化; 返回地址 (0x40-0x43) 或 0 */
 int es7210_probe(int i2c_port);
 
+/* 挂起/强制掉电 ES7210 (开机探测后及录音结束时调用, 关全部时钟/PGA/MICBIAS/模拟电源) */
+void es7210_suspend(int i2c_port);
+
 /* 关闭 ES7210 ADC (省电) */
 void es7210_deinit(void);
 

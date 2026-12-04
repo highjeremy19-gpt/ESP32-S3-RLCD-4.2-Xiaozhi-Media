@@ -11,6 +11,7 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <sys/time.h>
 
 #include "esp_attr.h"
 #include "esp_pm.h"
@@ -19,6 +20,7 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "ui_common.h"
 #include "esp_log.h"
 
@@ -108,6 +110,8 @@ static uint32_t s_ss_icon_session;
 /* 屏保所用的 LCD 句柄, 由 wp_screensaver_supervisor_start() 记录。
  * 提到这里(原在监督任务前)是因为 os_screensaver_force_enter() 也要用它复位方向。 */
 static st7305_handle_t *s_ss_lcd = NULL;
+static TaskHandle_t s_ss_task_h = NULL;  /* 屏保监督任务句柄: 唤醒打断长睡眠 / 深睡前挂起 */
+static volatile bool s_ss_halted = false;
 static volatile bool s_ss_manual = false;  /* 锁屏键点按强制进入, 不自动复位 */
 static volatile uint32_t s_ss_enter_ms = 0;  /* 进入屏保的时刻 (唤醒判定 + 休眠计时起点) */
 static volatile bool s_ss_shutdown = false;  /* 屏保播满"休眠时间", 请求自动关机 */
@@ -147,6 +151,10 @@ void os_screensaver_reset(void)
     /* 屏保退出: 解除 LCD 独占 + 解除刷屏门禁, 后台程序/引擎可恢复 */
     board_rlcd_screensaver_set(false);
     st7305_set_flush_blocked(false);
+    if (was && !s_ss_halted) {
+        if (s_ss_lcd && st7305_get_lpm_force() < 0) st7305_set_lpm(s_ss_lcd, false);
+        if (s_ss_task_h && xTaskGetCurrentTaskHandle() != s_ss_task_h) xTaskAbortDelay(s_ss_task_h);
+    }
     input_set_touch_blocked(false);   /* 唤醒: 恢复触屏 -- 休眠期间禁触屏, 仅物理键/手柄唤醒 */
     input_set_touch_alive(true);      /* ★ 2026-11-22: 恢复"按住即刷新空闲时钟" (屏保期关掉, 见下) */
 
@@ -372,10 +380,7 @@ void wp_screensaver_set_touch_wake(bool en)
  * "游戏内无法休眠、退出游戏才休眠". 本任务独立于所有页面/游戏运行, 无论
  * 前台/后台在干什么, 只要统一输入时钟停摆超过设定延时就强制进入壁纸并独占渲染。
  * 本任务只负责"进壁纸 + 渲染", 不产生任何关机动作。 */
-#define SS_SUPER_STACK  (16 * 1024) /* ESP-IDF 中 StackType_t=uint8_t(字节): 16KB PSRAM 栈, 避免天气时钟屏保渲染栈溢出 */
-EXT_RAM_BSS_ATTR static StackType_t s_ss_stack[SS_SUPER_STACK];  /* 静态 PSRAM 栈(同 board_shim 视频任务模式) */
-static StaticTask_t s_ss_tcb;   /* ⛔ 必须内部 RAM: xPortCheckValidTCBMem 校验 */
-static TaskHandle_t s_ss_task_h = NULL;  /* 深睡前 vTaskSuspend */
+#define SS_SUPER_STACK  (8 * 1024) /* ESP-IDF 中 StackType_t=uint8_t(字节): 8KB 内部 SRAM 栈(实测峰值 ~2.4KB), 杜绝禁缓存期间 PSRAM 栈访问触发 Cache error */
 static int s_ss_pm_mode = -1;      /* 屏保分档: -1=未定 0=静态省电 1=动态流畅 (退出时复位) */
 /* ★ 2026-10-26 linit「进屏保直接关 WiFi」: 射频 20~30mA。
  *   即使 MIN_MODEM 也要按 DTIM 醒来收包; disable() 才真正 stop+deinit 并释放内部 RAM。
@@ -759,6 +764,13 @@ static void ss_supervisor_task(void *arg) {
                     s_ss_wifi_off = false;
                 }
             }
+            /* 进入壁纸满 1.5s 且蓝牙无连接/无扫描/无回连任务时立即释放蓝牙射频，不必苦等 3 分钟 */
+            if ((uint32_t)(now - s_ss_enter_ms) >= 1500u &&
+                bt_manager_is_enabled() && !bt_manager_is_busy()) {
+                if (bt_manager_release_async()) {
+                    ESP_LOGI(WP_TAG, "进入壁纸: 蓝牙空闲未连接 ⇒ 立即深拆栈节能");
+                }
+            }
             /* 屏保播满"休眠时间"(wp_run) → 请求自动关机(任意键唤醒)。
              * 本任务栈在 PSRAM, 不能自己深睡(禁缓存瞬间会撞断言), 故只置标志并自挂起;
              * 真正入睡由 main 主循环(内部 RAM 栈)执行 wp_power_off(WP_OFF_AUTO)。 */
@@ -801,7 +813,8 @@ static void ss_supervisor_task(void *arg) {
                         s_ss_pm_mode = 0;
                         s_usb_conn = usb_now;
                         s_ls_eff = pm.light_sleep_enable ? 1 : 0;
-                        ESP_LOGI(WP_TAG, "壁纸档: 240/80MHz + %s (usb=%d)",
+                        ESP_LOGI(WP_TAG, "壁纸档: %d/%dMHz + %s (usb=%d)",
+                            pm.max_freq_mhz, pm.min_freq_mhz,
                             s_ls_eff ? "允许浅睡" : "不浅睡", usb_now);
                     } else {
                         s_ss_pm_mode = -1; /* Retry; do not publish a rejected policy. */
@@ -844,14 +857,57 @@ static void ss_supervisor_task(void *arg) {
                 }
                 last_power = power;
                 last_connections = connections;
-                if (drew)
-                    st7305_flush_override(s_ss_lcd);   /* 屏保期间唯一允许写屏的通道 */
+                if (drew) {
+                    esp_err_t flush_err = (idle_ms > 0 && st7305_get_lpm_force() < 0)
+                        ? st7305_flush_override_keep_mode(s_ss_lcd)
+                        : st7305_flush_override(s_ss_lcd);
+                    static uint32_t s_lpm_session = 0;
+                    uint32_t cur_sess = __atomic_load_n(&s_ss_icon_session, __ATOMIC_ACQUIRE);
+                    if (idle_ms > 0) {
+                        if (flush_err == ESP_OK && s_lpm_session != cur_sess) {
+                            /* 首帧在 HPM(32Hz) 下留 40ms 让画面立即扫上玻璃，随后切入 1Hz LPM 静态保持，
+                             * 壁纸全程维持 0x39 不来回跳变，零闪烁且大幅降低面板电荷泵自刷新电流 */
+                            vTaskDelay(pdMS_TO_TICKS(40));
+                            if (os_screensaver_active() && st7305_get_lpm_force() < 0) {
+                                if (st7305_set_lpm(s_ss_lcd, true) == ESP_OK)
+                                    s_lpm_session = cur_sess;
+                            }
+                        }
+                    } else if (st7305_get_lpm_force() < 0) {
+                        st7305_set_lpm(s_ss_lcd, false);
+                    }
+                }
             }
             {
                 uint32_t dly;
-                if (idle_ms > 0)  dly = idle_ms;   /* 静态(人生指南/天气时钟): 按模块间隔 */
-                else if (!drew)   dly = 1000u;     /* 本帧没画成(被门禁挡): 别空转 */
-                else              dly = 62u;       /* 动态(星空): 16fps */
+                if (idle_ms > 0) {
+                    bool steady = ((uint32_t)(now - s_ss_enter_ms) >= 5000u) &&
+                                  !ss_wifi_wait && !s_wifi_disabling && !s_wifi_restoring &&
+                                  (s_usb_conn == 1 || s_usb_gone_n >= WP_USB_GONE_CONFIRM);
+                    if (steady) {
+                        dly = 10000u; /* 静态壁纸稳态最长 10s 唤醒一次，并精准对齐整分跳字边界 */
+                        struct timeval tv;
+                        if (gettimeofday(&tv, NULL) == 0 && tv.tv_sec > 1700000000) {
+                            uint32_t into_ms = (uint32_t)((tv.tv_sec % 60) * 1000 + tv.tv_usec / 1000);
+                            uint32_t to_min = (into_ms < 60000u) ? (60000u - into_ms + 25u) : 1000u;
+                            if (to_min < dly) dly = to_min;
+                        }
+                        uint32_t run_lim = wp_ss_run_ms();
+                        if (run_lim != UINT32_MAX && !wp_shutdown_busy() &&
+                            !usb_hid_host_mounted() && !usb_serial_jtag_is_connected()) {
+                            uint32_t el = (uint32_t)(now - s_ss_enter_ms);
+                            uint32_t rem = (el < run_lim) ? (run_lim - el) : 50u;
+                            if (rem < dly) dly = rem;
+                        }
+                        if (dly < 100u) dly = 100u;
+                    } else {
+                        dly = idle_ms;
+                    }
+                } else if (!drew) {
+                    dly = 1000u;     /* 本帧没画成(被门禁挡): 别空转 */
+                } else {
+                    dly = 62u;       /* 动态(星空): 16fps */
+                }
                 vTaskDelay(pdMS_TO_TICKS(dly));
             }
         } else {
@@ -1004,6 +1060,7 @@ bool wp_idle_held(void) { return s_idle_hold; }
  * 该任务栈在 PSRAM 且持续刷屏, 深睡瞬间禁用 flash/PSRAM 缓存会撞断言 → 关机变重启。
  * 关机后是复位重启, 本任务随重启重建, 无需恢复。 */
 void wp_screensaver_halt(void) {
+    s_ss_halted = true;
     if (s_ss_task_h) vTaskSuspend(s_ss_task_h);
     os_screensaver_reset();   /* 停独占/刷门禁/触摸屏蔽 */
 }
@@ -1055,10 +1112,16 @@ void wp_screensaver_supervisor_start(st7305_handle_t *lcd) {
     static bool started = false;
     if (started) return;
     started = true;
-    /* 静态 PSRAM 栈 (同 board_shim 视频任务): 32KB 保证星空渲染/刷屏/日志不溢出 */
-    xTaskCreateStatic(ss_supervisor_task, "sse", SS_SUPER_STACK, NULL, tskIDLE_PRIORITY + 2,
-                      s_ss_stack, &s_ss_tcb);
-    s_ss_task_h = (TaskHandle_t)&s_ss_tcb;
-    ESP_LOGI(WP_TAG, "屏保独立监视任务已启动 (PSRAM 栈 %u words)", (unsigned)SS_SUPER_STACK);
+    /* 优先分配内部 SRAM 栈 (实测内部剩余 ~140KB, 峰值栈仅 ~2.4KB): 彻底杜绝禁缓存期间 PSRAM 栈访问导致 Cache error, 同时减少浅睡唤醒期 PSRAM 读写功耗 */
+    if (xTaskCreateWithCaps(ss_supervisor_task, "sse", SS_SUPER_STACK, NULL, tskIDLE_PRIORITY + 2,
+                            &s_ss_task_h, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) == pdPASS) {
+        ESP_LOGI(WP_TAG, "屏保独立监视任务已启动 (内部 SRAM 栈 %u B)", (unsigned)SS_SUPER_STACK);
+    } else if (xTaskCreateWithCaps(ss_supervisor_task, "sse", SS_SUPER_STACK, NULL, tskIDLE_PRIORITY + 2,
+                                   &s_ss_task_h, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        ESP_LOGW(WP_TAG, "屏保独立监视任务已启动 (内部 RAM 不足, 回退 PSRAM 栈 %u B)", (unsigned)SS_SUPER_STACK);
+    } else {
+        s_ss_task_h = NULL;
+        ESP_LOGE(WP_TAG, "屏保独立监视任务创建失败!");
+    }
 }
 

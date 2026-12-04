@@ -308,7 +308,8 @@ static void audio_out_idle_off(void)
             esp_err_t rrx = i2s_rx_disable();
             if (rtx == ESP_OK && rrx == ESP_OK && !s_tx_on && !s_rx_on) {
                 s_i2s_idle_off_pending = false;
-                ESP_LOGI(TAG, "音频空闲 %u ms: 已关功放 + 停 I2S 时钟", (unsigned)AUDIO_IDLE_OFF_MS);
+                if (!audio_player_any_playing()) es8311_suspend();
+                ESP_LOGI(TAG, "音频空闲 %u ms: 已关功放 + 停 I2S 时钟 + 挂起 ES8311", (unsigned)AUDIO_IDLE_OFF_MS);
             } else {
                 s_i2s_idle_off_pending = true;
                 ESP_LOGW(TAG, "音频空闲关钟未完成(tx_on=%d rx_on=%d)，稍后重试",
@@ -408,7 +409,7 @@ static void audio_out_task(void *arg) {
                 s_i2s_idle_off_pending)
                 audio_out_idle_off();
             if (!s_amp_on) {
-                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_i2s_idle_off_pending ? 200 : 5000));
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_i2s_idle_off_pending ? 200 : 10000));
                 continue;
             }
             vTaskDelay(1);
@@ -685,6 +686,7 @@ static bool audio_out_stop(void) {
         if (!s_mic_active) {
             i2s_tx_disable();
             i2s_rx_disable();
+            if (!s_task_handle) es8311_suspend();
         }
         xSemaphoreGive(s_i2s_mutex);
         ESP_LOGD(TAG, "输出已停: I2S 通道 disable (编解码器不再有时钟)");
@@ -1329,13 +1331,14 @@ static void audio_play_task(void *arg) {
                     if (!s_mic_active && !s_amp_on && s_state == AUDIO_STATE_PAUSED) {
                         esp_err_t rtx = i2s_tx_disable();
                         if (rtx == ESP_OK && !s_tx_on) {
-                            ESP_LOGI(TAG, "暂停态释放 I2S TX 时钟 (允许浅睡)");
+                            if (!s_audio_out_running) es8311_suspend();
+                            ESP_LOGI(TAG, "暂停态释放 I2S TX 时钟并挂起 ES8311 (允许浅睡)");
                         }
                     }
                     xSemaphoreGive(s_i2s_mutex);
                 }
             }
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_tx_on ? 100 : 1000));
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_tx_on ? 100 : 10000));
             continue;
         }
 
@@ -1484,6 +1487,14 @@ cleanup:
      *   仍然保留"先摘所有权、再释放"的写法：它让异常路径(断电前最后几毫秒)
      *   也不会二次释放，成本只有几条指针赋值。 */
     pa_enable(false);
+    s_amp_on = false;
+    if (!s_mic_active && !s_audio_out_running) {
+        if (s_i2s_mutex && xSemaphoreTake(s_i2s_mutex, pdMS_TO_TICKS(200)) == pdTRUE) {
+            if (!s_mic_active && !s_audio_out_running) (void)i2s_tx_disable();
+            xSemaphoreGive(s_i2s_mutex);
+        }
+        es8311_suspend();
+    }
     mp3dec_t *dec   = s_mp3dec;        s_mp3dec = NULL;      /* 解码器退回, 不常驻内部 RAM */
     FILE     *fp    = s_mp3_file;      s_mp3_file = NULL;
     s_dec_pcm = NULL;                  /* 与下方 pcm 同一块 */
@@ -1680,10 +1691,11 @@ int audio_player_init(void) {
     }
     vTaskDelay(pdMS_TO_TICKS(20));
 
-    /* 探测板载/外接麦克风 ADC(ES7210), 仅日志; 无 ES7210 时麦克风走 INMP441 直读 I2S(GPIO10) */
+    /* 探测板载/外接麦克风 ADC(ES7210): 若存在立即下发掉电寄存器, 避免空闲挂在复位默认态耗电 */
     int mic_addr = es7210_probe(I2C_NUM_0);
     if (mic_addr) {
-        ESP_LOGI(TAG, "ES7210 麦克风 ADC 探测成功: 0x%02X", mic_addr);
+        ESP_LOGI(TAG, "ES7210 麦克风 ADC 探测成功: 0x%02X ⇒ 空闲预挂起省电", mic_addr);
+        es7210_suspend(I2C_NUM_0);
     } else {
         ESP_LOGI(TAG, "未探测到 ES7210, 麦克风按 INMP441 直读 I2S(GPIO10) 处理");
     }
@@ -1700,7 +1712,8 @@ int audio_player_init(void) {
         i2s_tx_disable();
         i2s_rx_disable();      /* 从未 enable 过 ⇒ 现在会被拦下, 不再打 E 级日志 */
         xSemaphoreGive(s_i2s_mutex);
-        ESP_LOGI(TAG, "音频空闲态: I2S 通道已 disable (不输出 MCLK/BCLK, 编解码器不再耗电)");
+        es8311_suspend();
+        ESP_LOGI(TAG, "音频空闲态: I2S 通道已 disable + ES8311 已挂起 (空闲零功耗)");
     }
 
     s_hw_initialized = true;
@@ -1835,6 +1848,7 @@ void audio_player_pause(void) {
     ESP_LOGI(TAG, "[diag] pause state=%d", (int)s_state);
     if (s_state == AUDIO_STATE_PLAYING) {
         s_state = AUDIO_STATE_PAUSED;
+        s_amp_on = false;
         pa_enable(false);
         ESP_LOGI(TAG, "\u6682\u505C");
     }

@@ -237,7 +237,11 @@ void weather_page(const Painter &p,const Model &m) {
 }
 void indoor_page(const Painter &p,const Model &m) {
     char s[48];
-    if(m.time_valid)std::snprintf(s,sizeof(s),"%02d:%02d:%02d",m.local.tm_hour,m.local.tm_min,m.local.tm_sec);else std::strcpy(s,"--:--:--");
+    if(m.hide_seconds) {
+        if(m.time_valid)std::snprintf(s,sizeof(s),"%02d:%02d",m.local.tm_hour,m.local.tm_min);else std::strcpy(s,"--:--");
+    } else {
+        if(m.time_valid)std::snprintf(s,sizeof(s),"%02d:%02d:%02d",m.local.tm_hour,m.local.tm_min,m.local.tm_sec);else std::strcpy(s,"--:--:--");
+    }
     p.number(16,66,272,62,s,kClock84Font);lunar_text(m,s,sizeof(s));p.center(340,86,s,20);
     for(int i=0;i<2;++i) {
         int x=12+i*194;p.frame(x,140,182,150);p.center(x+91,150,i?"室内湿度":"室内温度",16);

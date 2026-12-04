@@ -632,6 +632,10 @@ void pomodoro_background_tick(void) {
     }
 }
 
+bool pomodoro_is_active(void) {
+    return s_active || s_ring;
+}
+
 static void pomo_service_tick(ui_ctx_t *ctx) { (void)ctx; pomodoro_background_tick(); }
 static const os_service_t s_pomo_service = { .name = "pomodoro", .tick = pomo_service_tick };
 void os_page_pomodoro_register(void) {

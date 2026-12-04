@@ -36,7 +36,7 @@ struct History {
 struct Model {
     Page page = Page::Weather;
     tm local{};
-    bool time_valid{}, online{}, wifi_enabled = true, sensor_valid{}, loading{};
+    bool time_valid{}, online{}, wifi_enabled = true, sensor_valid{}, loading{}, hide_seconds{};
     int battery = -1;
     char city[32] = "未设置城市";
     char status[64] = "按确认键设置城市";

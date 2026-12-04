@@ -20,9 +20,9 @@ int main()
     assert(wp_pm_indicator(&icon, 2, false, 80) == POWER_STATUS_LOW_FREQ);
     assert(wp_pm_indicator(&icon, 2, true, 80) == POWER_STATUS_LIGHT_READY);
     assert(wp_pm_indicator(&icon, 2, true, 40) == POWER_STATUS_LOW_FREQ);
-    // A wallpaper may sleep on battery, with headroom for TLS CPU locks.
+    // A wallpaper may sleep on battery at 40 MHz XTAL min, with headroom for TLS CPU locks.
     auto pm = wp_pm_policy(true, -1, false, true, false, 61000);
-    assert(pm.max_mhz == 240 && pm.min_mhz == 80 && pm.light_sleep);
+    assert(pm.max_mhz == 240 && pm.min_mhz == 40 && pm.light_sleep);
     // Exercise USB disconnect/confirmation and radio activity across boot grace.
     for (bool wallpaper : {false, true})
         for (bool usb : {false, true})
@@ -32,7 +32,7 @@ int main()
                         auto automatic = wp_pm_policy(wallpaper, -1, usb, confirmed, busy, uptime);
                         bool expected = wallpaper && !usb && confirmed && !busy && uptime >= 60000;
                         assert(automatic.light_sleep == expected);
-                        assert(automatic.max_mhz == 240 && automatic.min_mhz == 80);
+                        assert(automatic.max_mhz == 240 && automatic.min_mhz == (wallpaper ? 40 : 80));
                     }
     assert(!wp_pm_policy(true, -1, true, false, false, 61000).light_sleep);
     assert(!wp_pm_policy(true, -1, false, false, false, 61000).light_sleep);

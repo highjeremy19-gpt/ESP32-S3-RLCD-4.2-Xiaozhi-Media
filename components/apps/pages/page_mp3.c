@@ -124,7 +124,13 @@ static int     s_shuffle_pos   = 0;
 static bool     s_prefs_loaded = false;
 static char     s_last_played_file[MP3_FNAME_LEN] = {0};
 static uint32_t s_sleep_end_ms = 0;     /* 0 = 未开启 */
-static int      s_sleep_preset_idx = 0; /* 0=关, 1=15分, 2=30分, 3=60分 */
+static int      s_sleep_preset_idx = 0; /* 0=关, 1=15分, 2=30分, 3=45分, 4=60分, 5=90分, 6=120分 */
+
+/* 无触摸双键机型 BOOT 单击/双击检测 (单击向下选曲, 双击向上选曲) */
+#define MP3_BOOT_DBL_GAP_MS  260u
+#define MP3_BOOT_DBL_MAX_MS  500u
+static bool     s_boot_click_pending = false;
+static uint32_t s_boot_click_ms      = 0;
 /* 循环模式图标由完美图标素材提供 (mp3_icon_loop_*, 见 mp3_icons.h) */
 static const char *s_loop_toast[MP3_LOOP_N] = {
     "\xe5\x8d\x95\xe6\x9b\xb2\xe5\xbe\xaa\xe7\x8e\xaf",   /* 单曲循环 */
@@ -922,7 +928,7 @@ static void p_mp3_render(ui_ctx_t *ctx)
     mp3_draw_control_icons(lcd);   /* 音量 / 上曲 / 播放暂停 / 下曲 / 循环 */
     for (int x = 0; x < UI_SCREEN_W; ++x) st7305_draw_pixel(lcd, x, 281, ST7305_COLOR_BLACK);
     ui_text16_song(lcd, 6, 283, "KEY 播放/暂停", false);
-    ui_text16_song(lcd, 184, 283, "BOOT 选曲 / 长按菜单", false);
+    ui_text16_song(lcd, 184, 283, "BOOT 选曲(双击上) 长按菜单", false);
 }
 
 /* Selection is independent of playback; CONFIRM commits the pending song. */
@@ -1013,6 +1019,70 @@ static void mp3_rescan_keep_current(void) {
     }
 }
 
+#define MP3_SLEEP_PRESET_N 7
+static const int s_sleep_preset_mins[MP3_SLEEP_PRESET_N] = { 0, 15, 30, 45, 60, 90, 120 };
+static const char *const s_sleep_preset_labels[MP3_SLEEP_PRESET_N] = {
+    "关闭定时",
+    "15 分钟",
+    "30 分钟",
+    "45 分钟",
+    "60 分钟 (1小时)",
+    "90 分钟 (1.5小时)",
+    "120 分钟 (2小时)",
+};
+
+static void mp3_loop_menu_cb(ui_ctx_t *ctx, int result, void *ud) {
+    (void)ud;
+    if (result < 0 || result >= MP3_LOOP_N) return;
+    s_loop_mode = result;
+    mp3_save_loop_mode();
+    os_dialog_pop(ctx);
+    os_dlg_stack_t *parent = os_dialog_top_mut(ctx);
+    if (parent && parent->cb == mp3_menu_cb && parent->count > 1) {
+        snprintf(parent->items[1], sizeof(parent->items[1]), "循环: %s", s_loop_toast[s_loop_mode]);
+    }
+    os_dialog_toast(ctx, s_loop_toast[s_loop_mode]);
+    ctx->needs_redraw = true;
+}
+
+static void mp3_open_loop_menu(ui_ctx_t *ctx) {
+    os_dialog_list(ctx, "循环模式", s_loop_toast, MP3_LOOP_N, s_loop_mode, mp3_loop_menu_cb, NULL);
+}
+
+static void mp3_sleep_menu_cb(ui_ctx_t *ctx, int result, void *ud) {
+    (void)ud;
+    if (result < 0 || result >= MP3_SLEEP_PRESET_N) return;
+    s_sleep_preset_idx = result;
+    int mins = s_sleep_preset_mins[result];
+    char msg[36];
+    if (mins > 0) {
+        uint32_t end_ms = os_millis() + (uint32_t)mins * 60000u;
+        if (end_ms == 0) end_ms = 1;
+        s_sleep_end_ms = end_ms;
+        snprintf(msg, sizeof(msg), "睡眠定时: %d分钟", mins);
+    } else {
+        s_sleep_end_ms = 0;
+        snprintf(msg, sizeof(msg), "睡眠定时已关闭");
+    }
+    os_dialog_pop(ctx);
+    os_dlg_stack_t *parent = os_dialog_top_mut(ctx);
+    if (parent && parent->cb == mp3_menu_cb && parent->count > 4) {
+        if (mins > 0) {
+            snprintf(parent->items[4], sizeof(parent->items[4]), "定时: 剩%d分", mins);
+        } else {
+            snprintf(parent->items[4], sizeof(parent->items[4]), "定时: 关");
+        }
+    }
+    os_dialog_toast(ctx, msg);
+    ctx->needs_redraw = true;
+}
+
+static void mp3_open_sleep_menu(ui_ctx_t *ctx) {
+    int cur = (s_sleep_end_ms != 0 && s_sleep_preset_idx > 0 && s_sleep_preset_idx < MP3_SLEEP_PRESET_N)
+              ? s_sleep_preset_idx : 0;
+    os_dialog_list(ctx, "睡眠定时", s_sleep_preset_labels, MP3_SLEEP_PRESET_N, cur, mp3_sleep_menu_cb, NULL);
+}
+
 static void mp3_menu_cb(ui_ctx_t *ctx, int result, void *ud) {
     (void)ud;
     if (result < 0) return;
@@ -1020,10 +1090,7 @@ static void mp3_menu_cb(ui_ctx_t *ctx, int result, void *ud) {
         /* Keep the music menu underneath the volume wheel. */
         mp3_open_vol_wheel(ctx);
     } else if (result == 1) {
-        mp3_loop_mode_next();
-        os_dialog_pop(ctx);
-        os_dialog_toast(ctx, s_loop_toast[s_loop_mode]);
-        ctx->needs_redraw = true;
+        mp3_open_loop_menu(ctx);
     } else if (result == 2) {
         bool ok = audio_player_seek_delta_sec(15);
         os_dialog_pop(ctx);
@@ -1035,23 +1102,7 @@ static void mp3_menu_cb(ui_ctx_t *ctx, int result, void *ud) {
         os_dialog_toast(ctx, ok ? "已快退 15 秒" : "当前不可快退");
         ctx->needs_redraw = true;
     } else if (result == 4) {
-        static const int k_sleep_mins[4] = { 0, 15, 30, 60 };
-        if (s_sleep_end_ms == 0) s_sleep_preset_idx = 0;
-        s_sleep_preset_idx = (s_sleep_preset_idx + 1) % 4;
-        int mins = k_sleep_mins[s_sleep_preset_idx];
-        char msg[32];
-        if (mins > 0) {
-            uint32_t end_ms = os_millis() + (uint32_t)mins * 60000u;
-            if (end_ms == 0) end_ms = 1;
-            s_sleep_end_ms = end_ms;
-            snprintf(msg, sizeof(msg), "睡眠定时: %d分钟", mins);
-        } else {
-            s_sleep_end_ms = 0;
-            snprintf(msg, sizeof(msg), "睡眠定时已关闭");
-        }
-        os_dialog_pop(ctx);
-        os_dialog_toast(ctx, msg);
-        ctx->needs_redraw = true;
+        mp3_open_sleep_menu(ctx);
     } else if (result == 5) {
         mp3_rescan_keep_current();
         char msg[32];
@@ -1127,6 +1178,13 @@ static void mp3_exit_confirm(ui_ctx_t *ctx) {
 
 static void p_mp3_action(ui_ctx_t *ctx, os_action_t a)
 {
+    bool is_boot_step = !input_has_touch() &&
+                        (a == OS_ACTION_RIGHT || (os_is_two_key_nav() && a == OS_ACTION_DOWN));
+    if (!is_boot_step && s_boot_click_pending) {
+        s_boot_click_pending = false;
+        if (a == OS_ACTION_CONFIRM) mp3_select_delta(ctx, 1);
+    }
+
     switch (a) {
     case OS_ACTION_UP:
     case OS_ACTION_LEFT:
@@ -1134,7 +1192,18 @@ static void p_mp3_action(ui_ctx_t *ctx, os_action_t a)
         break;
     case OS_ACTION_DOWN:
     case OS_ACTION_RIGHT:
-        mp3_select_delta(ctx, 1);
+        if (is_boot_step) {
+            uint32_t now = os_millis();
+            if (s_boot_click_pending && (uint32_t)(now - s_boot_click_ms) <= MP3_BOOT_DBL_MAX_MS) {
+                s_boot_click_pending = false;
+                mp3_select_delta(ctx, -1);   /* 双击 BOOT: 向上切换歌曲 */
+            } else {
+                s_boot_click_pending = true;
+                s_boot_click_ms = now;
+            }
+        } else {
+            mp3_select_delta(ctx, 1);
+        }
         break;
     case OS_ACTION_LONG_LEFT:
         /* 左键长按切循环模式；先前的 LEFT 仅移动待选歌曲，不开始播放。 */
@@ -1238,6 +1307,15 @@ int ddy = py - s_vol_drag_y;
     if (volume_icon != last_volume_icon) {
         last_volume_icon = volume_icon;
         ctx->needs_redraw = true;
+    }
+
+    /* 无触摸机型 BOOT 单击超时提交: 未在窗口内迎来第 2 次按键则向下选曲 */
+    if (s_boot_click_pending) {
+        uint32_t dt = (uint32_t)(os_millis() - s_boot_click_ms);
+        if (dt > MP3_BOOT_DBL_MAX_MS || (dt >= MP3_BOOT_DBL_GAP_MS && !input_any_hw_pressed())) {
+            s_boot_click_pending = false;
+            mp3_select_delta(ctx, 1);
+        }
     }
 
     static uint32_t last_animation_ms;
@@ -1751,6 +1829,7 @@ static const os_service_t s_mp3_service = {
 static void p_mp3_enter(ui_ctx_t *ctx)
 {
     (void)ctx;
+    s_boot_click_pending = false;
     mp3_prefs_load();
     /* 优先复用已缓存曲库，避免每次进页都全盘重扫 + 逐文件 fopen 解析 ID3；
      * 仅在未扫描或曲库为空时等待 SD 挂载并扫描（手动刷新走菜单"刷新曲库"）。 */

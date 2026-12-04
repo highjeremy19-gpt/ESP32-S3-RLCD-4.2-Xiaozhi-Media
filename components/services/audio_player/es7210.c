@@ -47,6 +47,8 @@ static const char *TAG = "ES7210";
 
 static i2c_port_t s_port = I2C_NUM_0;
 static uint8_t   s_addr = 0;
+static uint8_t   s_probed_addr = 0;
+static i2c_port_t s_probed_port = I2C_NUM_0;
 static bool      s_initialized = false;
 
 static int es7210_write_reg(uint8_t reg, uint8_t val) {
@@ -104,6 +106,10 @@ int es7210_probe(int i2c_port) {
         }
     }
     uint8_t found = s_addr;
+    if (found != 0) {
+        s_probed_addr = found;
+        s_probed_port = (i2c_port_t)i2c_port;
+    }
     s_addr = 0;
     s_port = old;
     return found;
@@ -201,20 +207,45 @@ int es7210_init(int i2c_port) {
     return 0;
 }
 
-void es7210_deinit(void) {
-    if (!s_initialized) return;
-    /* ★ 2026-10-28: 同上 —— I2C 写失败必须报出来, 否则"以为关了其实还在跑"
-     *   (ES7210 四通道 ADC 正常工作 20~30mA, 是深睡电流的头号嫌疑)。
-     *   RESET_REG00=0x32 芯片进 reset/power-down, CLOCK_OFF_REG01=0x3F 关全部时钟。 */
-    esp_err_t e1 = es7210_write_reg(ES7210_RESET_REG00, 0x32);
-    esp_err_t e2 = es7210_write_reg(ES7210_CLOCK_OFF_REG01, 0x3F);
-    s_initialized = false;
-    if (e1 != ESP_OK || e2 != ESP_OK) {
-        ESP_LOGE(TAG, "ES7210 掉电失败! reg00=%s reg01=%s ⇒ I2C 无应答, 芯片仍在工作(20~30mA)",
-                 esp_err_to_name(e1), esp_err_to_name(e2));
+static void es7210_power_down_at(i2c_port_t port, uint8_t addr) {
+    if (!addr) return;
+    i2c_port_t old_port = s_port;
+    uint8_t old_addr = s_addr;
+    s_port = port;
+    s_addr = addr;
+    /* 完整关断四通道 PGA/ADC/MICBIAS/模拟参考源与全部时钟门，把静态电流压到 µA 级 */
+    (void)es7210_write_reg(ES7210_MIC12_POWER_REG4B, 0xFF);
+    (void)es7210_write_reg(ES7210_MIC34_POWER_REG4C, 0xFF);
+    (void)es7210_write_reg(ES7210_MIC12_BIAS_REG41,  0x00);
+    (void)es7210_write_reg(ES7210_MIC34_BIAS_REG42,  0x00);
+    (void)es7210_write_reg(ES7210_ANALOG_REG40,      0x0F);
+    (void)es7210_write_reg(ES7210_POWER_DOWN_REG06,  0x07);
+    int e1 = es7210_write_reg(ES7210_RESET_REG00,     0x32);
+    int e2 = es7210_write_reg(ES7210_CLOCK_OFF_REG01, 0x3F);
+    s_port = old_port;
+    s_addr = old_addr;
+    if (e1 != 0 || e2 != 0) {
+        ESP_LOGE(TAG, "ES7210(0x%02X) 掉电失败! reg00=%d reg01=%d", addr, e1, e2);
     } else {
-        ESP_LOGI(TAG, "ES7210 已关闭 (reg00=0x32, reg01=0x3F)");
+        ESP_LOGI(TAG, "ES7210(0x%02X) 已关闭时钟与模拟电源 (reg00=0x32, reg01=0x3F)", addr);
     }
+}
+
+void es7210_suspend(int i2c_port) {
+    uint8_t addr = s_addr ? s_addr : s_probed_addr;
+    if (!addr) addr = (uint8_t)es7210_probe(i2c_port);
+    if (!addr) return;
+    es7210_power_down_at((i2c_port_t)i2c_port, addr);
+    s_initialized = false;
+}
+
+void es7210_deinit(void) {
+    if (!s_initialized) {
+        if (s_probed_addr) es7210_power_down_at(s_probed_port, s_probed_addr);
+        return;
+    }
+    es7210_power_down_at(s_port, s_addr);
+    s_initialized = false;
 }
 
 /* ================= 运行时诊断 (2026-10-14) =================
@@ -232,7 +263,14 @@ int es7210_poke(uint8_t reg, uint8_t val) {
 }
 
 int es7210_dump_regs(void) {
-    if (!s_initialized || !s_addr) { printf("ES7210 not init\r\n"); return 0; }
+    uint8_t addr = s_addr ? s_addr : s_probed_addr;
+    i2c_port_t port = s_addr ? s_port : s_probed_port;
+    if (!addr) { printf("ES7210 not found\r\n"); return 0; }
+    i2c_port_t old_port = s_port;
+    uint8_t old_addr = s_addr;
+    s_port = port;
+    s_addr = addr;
+    printf("ES7210 addr=0x%02X init=%d\r\n", addr, (int)s_initialized);
     int ok = 0;
     for (uint8_t r = 0x00; r <= 0x4C; r++) {
         uint8_t v = 0;
@@ -242,8 +280,10 @@ int es7210_dump_regs(void) {
             if ((r & 0x07) == 0x07) printf("\r\n");
         }
     }
+    s_port = old_port;
+    s_addr = old_addr;
     printf("\r\ndump ok=%d\r\n", ok);
     return ok;
 }
 
-int es7210_address(void) { return s_addr; }
+int es7210_address(void) { return s_addr ? s_addr : s_probed_addr; }

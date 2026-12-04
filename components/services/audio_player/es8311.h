@@ -43,7 +43,11 @@ int es8311_peek(uint8_t reg, uint8_t *val);   /* 读一个寄存器, 0=成功 */
 int es8311_poke(uint8_t reg, uint8_t val);    /* 写一个寄存器, 0=成功 */
 int es8311_dump_regs(void);                   /* 回读 0x00~0x4E 并打印, 返回成功条数 */
 
-/* 关闭/休眠 */
+/* 运行期空闲低功耗挂起: 关闭 DAC/模拟供电/芯片电源 (省 5~10mA), 保留 I2C 供温湿度传感器使用;
+ * 下次播放由 es8311_ensure_running() / es8311_start() 自动重配唤醒 */
+void es8311_suspend(void);
+
+/* 关闭/休眠 (关机/深睡用) */
 void es8311_shutdown(void);
 
 #endif
