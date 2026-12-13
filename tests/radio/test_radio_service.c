@@ -75,6 +75,7 @@ size_t xStreamBufferReceive(StreamBufferHandle_t s, void *p, size_t n, uint32_t 
     if(decode_stepping && receives++ == 1) longjmp(decode_turn,1);
     (void)p; (void)t; if(n>s->bytes)n=s->bytes; s->bytes-=n; return n;
 }
+size_t xStreamBufferBytesAvailable(StreamBufferHandle_t s) { return s ? s->bytes : 0; }
 void vStreamBufferDelete(StreamBufferHandle_t s) { (void)s; }
 void audio_player_flush_pcm(void) { ++flushes; }
 bool audio_player_fade_out_pcm(uint32_t timeout){(void)timeout;return drained;}

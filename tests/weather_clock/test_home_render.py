@@ -28,6 +28,7 @@ prefix = r'''
 #include "vendor/home_fonts.h"
 #include "font8x16_zh.h"
 #include "icons_main.inc"
+#include "home_dial_icons.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -211,8 +212,8 @@ int main(int argc,char **argv){
    for(int y=174;y<191;++y)for(int x=318;x<395;++x)assert(!black(x,y));
   }
   if(state==0){
-   for(int x=7;x<239;++x)assert(black(x,178));
-   for(int y=178;y<242;++y)assert(black(123,y));
+   for(int x=16;x<230;++x)assert(black(x,210));
+   for(int y=225;y<247;++y)assert(black(115,y));
   }
   // Illustrative OS-owned header; assertions above check desktop ownership first.
   auto header=[&](int x,const char *s){
@@ -261,6 +262,7 @@ with tempfile.TemporaryDirectory(prefix='home-render-') as folder:
     binary = Path(folder) / 'render'
     subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
                     '-fsanitize=address,undefined',
+                    '-I'+str(ROOT/'components/apps/pages'),
                     '-I'+str(ROOT/'components/apps/pages/weather_clock'),
                     str(ROOT/'components/apps/pages/weather_clock/home_fonts.cpp'),
                     '-I'+str(ROOT/'components/ui/fonts'),

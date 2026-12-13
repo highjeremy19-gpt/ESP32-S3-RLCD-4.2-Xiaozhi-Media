@@ -9,6 +9,7 @@
 
 typedef struct { bool pending; } fake_decoder_t;
 static bool force_stall;
+static unsigned fail_frames;
 static bool cancel_pcm;
 static size_t pcm_frames;
 static unsigned info_bitrate=128000,expected_bitrate=128;
@@ -25,6 +26,7 @@ int esp_audio_simple_dec_process(void *handle, esp_audio_simple_dec_raw_t *raw, 
     fake_decoder_t *decoder = handle;
     raw->consumed = 0; out->decoded_size = 0;
     if (force_stall) return ESP_AUDIO_ERR_DATA_LACK;
+    if (fail_frames) { --fail_frames; return ESP_AUDIO_ERR_FAIL; }
     if (!decoder->pending) {
         if (raw->len < 3) return ESP_AUDIO_ERR_DATA_LACK;
         decoder->pending = true;
@@ -99,6 +101,15 @@ int main(void) {
     assert(radio_codec_feed(codec,frame,sizeof(frame),pcm,NULL)==RADIO_STREAM_OK);radio_codec_close(codec);
     info_bitrate=1;codec=radio_codec_open(RADIO_FORMAT_MP3);assert(codec);
     assert(radio_codec_feed(codec,frame,sizeof(frame),pcm,NULL)==RADIO_STREAM_OK);radio_codec_close(codec);
+    /* Transient MP3 frame errors resync without dropping the session; persistent errors still fail. */
+    uint8_t dirty[16]={0x11,0x22,0xff,0xfb,0x90,0x64,0x00,0x00,0xff,0xfb,0x90,0x64,0,0,0,0};
+    uint8_t bad_syncs[24]; memset(bad_syncs, 0xff, sizeof(bad_syncs));
+    info_bitrate=128000;expected_bitrate=128;pcm_frames=0;fail_frames=2;
+    codec=radio_codec_open(RADIO_FORMAT_MP3);assert(codec);
+    assert(radio_codec_feed(codec,dirty,sizeof(dirty),pcm,NULL)==RADIO_STREAM_OK && pcm_frames>0);
+    fail_frames=20;
+    assert(radio_codec_feed(codec,bad_syncs,sizeof(bad_syncs),pcm,NULL)==RADIO_STREAM_DECODE);
+    fail_frames=0;radio_codec_close(codec);
     puts("radio codec adapter resize/tail/mono/cancel/bounds tests passed");
     return 0;
 }

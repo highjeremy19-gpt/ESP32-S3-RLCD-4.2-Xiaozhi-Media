@@ -3,7 +3,7 @@
 #include <stdint.h>
 typedef int esp_audio_err_t;
 enum { ESP_AUDIO_ERR_OK = 0, ESP_AUDIO_ERR_CONTINUE = 1,
-    ESP_AUDIO_ERR_MEM_LACK = -2, ESP_AUDIO_ERR_DATA_LACK = -3,
+    ESP_AUDIO_ERR_FAIL = -1, ESP_AUDIO_ERR_MEM_LACK = -2, ESP_AUDIO_ERR_DATA_LACK = -3,
     ESP_AUDIO_ERR_ALREADY_EXIST = -6, ESP_AUDIO_ERR_BUFF_NOT_ENOUGH = -8 };
 typedef void *esp_audio_simple_dec_handle_t;
 typedef enum { ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 = 1, ESP_AUDIO_SIMPLE_DEC_TYPE_AAC = 2, ESP_AUDIO_SIMPLE_DEC_TYPE_TS = 3 } esp_audio_simple_dec_type_t;

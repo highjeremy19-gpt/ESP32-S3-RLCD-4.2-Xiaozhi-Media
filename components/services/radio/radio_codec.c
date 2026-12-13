@@ -22,6 +22,7 @@ struct radio_codec {
     radio_bitrate_probe_t bitrate;
     uint64_t reported_duration_ns,reported_weighted_kbps_ns,reported_update_ns;
     unsigned reported_kbps;
+    unsigned consecutive_errors;
 };
 
 radio_codec_t *radio_codec_open(radio_format_t format)
@@ -145,10 +146,23 @@ radio_stream_result_t radio_codec_feed(radio_codec_t *codec,
              * on this result; consumed/decoded_size are not committed yet. */
             continue;
         }
-        if (err != ESP_AUDIO_ERR_OK && err != ESP_AUDIO_ERR_DATA_LACK && err != ESP_AUDIO_ERR_CONTINUE)
-            return err == ESP_AUDIO_ERR_MEM_LACK ? RADIO_STREAM_NO_MEMORY : RADIO_STREAM_DECODE;
+        if (err != ESP_AUDIO_ERR_OK && err != ESP_AUDIO_ERR_DATA_LACK && err != ESP_AUDIO_ERR_CONTINUE) {
+            if (err == ESP_AUDIO_ERR_MEM_LACK) return RADIO_STREAM_NO_MEMORY;
+            if ((codec->format == RADIO_FORMAT_MP3 || codec->format == RADIO_FORMAT_AAC) &&
+                ++codec->consecutive_errors <= 16) {
+                /* Live streams may join mid-frame or contain occasional corrupt
+                 * frames at encoder splices. Resync to the next 0xFF header
+                 * instead of tearing down the HTTP connection immediately. */
+                off += raw.consumed ? raw.consumed : 1;
+                while (off < codec->input_used && codec->input[off] != 0xff) ++off;
+                output_only = 0;
+                continue;
+            }
+            return RADIO_STREAM_DECODE;
+        }
         off += raw.consumed;
         if (out.decoded_size) {
+            codec->consecutive_errors = 0;
             radio_stream_result_t result = emit_pcm(codec, out.decoded_size, pcm, ctx);
             if (result != RADIO_STREAM_OK) return result;
         }

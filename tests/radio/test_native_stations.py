@@ -401,9 +401,12 @@ int main(void) {
     meter_sample(260,true,0);
     assert(meter_height(METER_COLUMNS-1)==1);
     assert(meter_height(METER_COLUMNS-2)==METER_BAR_HEIGHT);
-    meter_sample(1600,true,1000);
+    /* Transient 300ms UI hiccup must preserve history instead of collapsing the meter. */
+    meter_sample(560,true,500);
+    assert(meter_height(METER_COLUMNS-3)==METER_BAR_HEIGHT);
+    meter_sample(1900,true,1000);
     for(int i=0;i<METER_COLUMNS-1;++i)assert(meter_height(i)==1);
-    meter_sample(1650,false,1000);
+    meter_sample(1950,false,1000);
     for(int i=0;i<METER_COLUMNS;++i)assert(meter_height(i)==1);
 
     meter_drawn_columns=0;meter_draw(&ctx);assert(meter_drawn_columns==0);

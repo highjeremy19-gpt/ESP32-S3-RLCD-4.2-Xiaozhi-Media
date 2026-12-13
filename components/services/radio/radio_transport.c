@@ -29,6 +29,18 @@ static bool mime_is(const char *mime, const char *expected)
     return !strncasecmp(mime, expected, n) && (!mime[n] || mime[n] == ';' || mime[n] == ' ');
 }
 
+static bool looks_like_text_payload(const uint8_t *p, size_t len)
+{
+    if (!p || !len || (p[0] != '<' && p[0] != '{' && p[0] != '[')) return false;
+    size_t check = len < 16 ? len : 16;
+    for (size_t i = 0; i < check; ++i) {
+        unsigned char c = p[i];
+        if (c == '\r' || c == '\n' || c == '\t') continue;
+        if (c < 0x20 || c >= 0x7f) return false;
+    }
+    return true;
+}
+
 radio_format_t radio_transport_probe(const char *mime, const uint8_t *p, size_t len)
 {
     if (p && len >= 3 && !memcmp(p, "\xef\xbb\xbf", 3)) { p += 3; len -= 3; }
@@ -36,16 +48,19 @@ radio_format_t radio_transport_probe(const char *mime, const uint8_t *p, size_t 
     if (mime_is(mime, "application/vnd.apple.mpegurl") || mime_is(mime, "application/x-mpegurl") ||
         mime_is(mime, "audio/x-mpegurl") || (p && len >= 7 && !memcmp(p, "#EXTM3U", 7)))
         return RADIO_FORMAT_HLS;
-    if (p && len && (p[0] == '<' || p[0] == '{' || p[0] == '[')) return RADIO_FORMAT_UNKNOWN;
+    if (looks_like_text_payload(p, len)) return RADIO_FORMAT_UNKNOWN;
     if (p && len >= 377 && p[0] == 0x47 && p[188] == 0x47 && p[376] == 0x47)
         return RADIO_FORMAT_TS;
     if (mime_is(mime, "video/mp2t")) return RADIO_FORMAT_TS;
     if (p && len && p[0] == 0x47 && len < 377) return RADIO_FORMAT_UNKNOWN;
+    /* Trust explicit audio MIME types once playlists, error pages and TS are ruled out.
+     * Live MP3 streams often join mid-frame, where random payload bytes can match an
+     * ADTS sync pattern before the first MPEG frame header arrives. */
+    if (mime_is(mime, "audio/mpeg") || mime_is(mime, "audio/mp3")) return RADIO_FORMAT_MP3;
+    if (mime_is(mime, "audio/aac") || mime_is(mime, "audio/aacp")) return RADIO_FORMAT_AAC;
     /* Binary ID3 artwork may contain bytes resembling another codec's sync
      * word. Do not sniff inside an ID3 tag; let the selected parser skip it. */
     if (p && len >= 3 && !memcmp(p, "ID3", 3)) {
-        if (mime_is(mime, "audio/mpeg") || mime_is(mime, "audio/mp3")) return RADIO_FORMAT_MP3;
-        if (mime_is(mime, "audio/aac") || mime_is(mime, "audio/aacp")) return RADIO_FORMAT_AAC;
         if (len < 10) return RADIO_FORMAT_UNKNOWN;
         for (size_t i = 6; i < 10; ++i) if (p[i] & 0x80) return RADIO_FORMAT_UNKNOWN;
         size_t tag_size = 10 + ((size_t)p[6] << 21) + ((size_t)p[7] << 14) + ((size_t)p[8] << 7) + p[9];
@@ -63,8 +78,6 @@ radio_format_t radio_transport_probe(const char *mime, const uint8_t *p, size_t 
             (p[i + 2] >> 4) != 15 && ((p[i + 2] >> 2) & 3) != 3)
             return RADIO_FORMAT_MP3;
     }
-    if (mime_is(mime, "audio/mpeg") || mime_is(mime, "audio/mp3")) return RADIO_FORMAT_MP3;
-    if (mime_is(mime, "audio/aac") || mime_is(mime, "audio/aacp")) return RADIO_FORMAT_AAC;
     return RADIO_FORMAT_UNKNOWN;
 }
 
@@ -162,7 +175,7 @@ static radio_stream_result_t run_http(const char *url,
     }
     stream->callbacks = callbacks; stream->ctx = ctx;
     esp_http_client_config_t config = {
-        .url = url, .timeout_ms = 5000, .buffer_size = 2048,
+        .url = url, .timeout_ms = 12000, .buffer_size = 4096,
         .disable_auto_redirect = true, .max_redirection_count = 5,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .user_agent = "LinTOS-Radio/1.0", .event_handler = header_event,
@@ -176,7 +189,7 @@ static radio_stream_result_t run_http(const char *url,
     ESP_LOGI(TAG, "TLS input record limit=%d", CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN);
 #endif
     esp_http_client_set_header(client, "Icy-MetaData", "1");
-    const int64_t deadline = esp_timer_get_time() + 5000000;
+    const int64_t deadline = esp_timer_get_time() + 12000000;
     for (unsigned redirects = 0; redirects <= 5; ++redirects) {
         if (is_cancelled(stream)) { result = RADIO_STREAM_CANCELLED; goto close; }
         int64_t remaining = deadline - esp_timer_get_time();
@@ -222,7 +235,9 @@ static radio_stream_result_t run_http(const char *url,
         break;
     }
     if (esp_timer_get_time() > deadline) goto close;
-    esp_http_client_set_timeout_ms(client, 250);
+    /* Real-time 64 kbps HTTPS streams need >2s for a full 16 KiB TLS record;
+     * 250 ms caused mid-record TLS read timeouts and repeated reconnects. */
+    esp_http_client_set_timeout_ms(client, 2500);
     radio_icy_init(icy, stream->metaint);
     const radio_transport_callbacks_t filtered = {
         .cancelled = proxy_cancelled, .audio = announce_audio, .title = proxy_title,
@@ -232,7 +247,7 @@ static radio_stream_result_t run_http(const char *url,
     for (;;) {
         if (is_cancelled(stream)) { result = RADIO_STREAM_CANCELLED; break; }
         errno = 0;
-        int n = esp_http_client_read(client, (char *)buffer, 2048);
+        int n = esp_http_client_read(client, (char *)buffer, playlist ? 2048 : 1024);
         last_read = n;
         last_errno = errno;
         if (n > 0) {
@@ -263,7 +278,7 @@ static radio_stream_result_t run_http(const char *url,
         if (n < 0 && n != -ESP_ERR_HTTP_EAGAIN && errno != EAGAIN && errno != EWOULDBLOCK && errno != ETIMEDOUT)
             break;
         /* A live source can return a timeout without completing the body. */
-        if (esp_timer_get_time() - last_data >= 5000000) break;
+        if (esp_timer_get_time() - last_data >= 12000000) break;
     }
 close:
     if (is_cancelled(stream)) result = RADIO_STREAM_CANCELLED;

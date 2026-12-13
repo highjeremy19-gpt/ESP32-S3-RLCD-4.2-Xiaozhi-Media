@@ -19,6 +19,8 @@
 #include <string.h>
 
 #define RADIO_BUFFER_BYTES (128 * 1024)
+#define RADIO_PREBUFFER_BYTES (32 * 1024)
+#define RADIO_PREBUFFER_MAX_MS 4000
 #define RADIO_COMMANDS 16
 
 typedef struct {
@@ -346,6 +348,9 @@ static void decode_task(void *ctx)
     radio_session_t *session = ctx;
     radio_codec_t *codec = NULL;
     radio_stream_result_t result = RADIO_STREAM_OK;
+    radio_format_t codec_format = RADIO_FORMAT_UNKNOWN;
+    bool priming = false;
+    uint64_t prime_since = 0;
     uint8_t bytes[2048];
     while (!atomic_load(&session->cancelled)) {
         if(atomic_load(&session->reset_requested)) {
@@ -356,6 +361,7 @@ static void decode_task(void *ctx)
                 if(atomic_load(&session->cancelled))break;
             }
             radio_codec_close(codec);codec=NULL;
+            codec_format=RADIO_FORMAT_UNKNOWN;priming=false;
             if(!stop_output(250)){result=RADIO_STREAM_NETWORK;break;}
             session->pcm_rate=0;session->fade_position=0;
             lock();
@@ -375,6 +381,24 @@ static void decode_task(void *ctx)
             }
             codec = radio_codec_open(format);
             if (!codec) { result = RADIO_STREAM_DECODE; break; }
+            codec_format = format;
+            if (format == RADIO_FORMAT_MP3 || format == RADIO_FORMAT_AAC) {
+                /* Real-time elementary streams arrive at 1x speed. Build a ~2s
+                 * cushion before decoding so normal network/TLS jitter does not
+                 * drain the PCM ring and flap PLAYING <-> BUFFERING. */
+                priming = true;
+                prime_since = now_ms();
+            }
+        }
+        if (priming) {
+            size_t avail = xStreamBufferBytesAvailable(session->stream);
+            if (avail >= RADIO_PREBUFFER_BYTES || atomic_load(&session->fetch_done) ||
+                now_ms() - prime_since >= RADIO_PREBUFFER_MAX_MS) {
+                priming = false;
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
         }
         size_t length = xStreamBufferReceive(session->stream, bytes, sizeof(bytes),
                                              pdMS_TO_TICKS(20));
@@ -389,13 +413,20 @@ static void decode_task(void *ctx)
         else if (audio_player_pcm_drained()) {
             /* A short network gap is only audible once queued PCM is gone.
              * Only transition once; repeated empty reads must not churn UI. */
+            bool entered_buffering = false;
             lock();
             if (current_locked(session) && s_model.has_played &&
                 s_model.state == RADIO_STATE_PLAYING) {
                 s_model.state = RADIO_STATE_BUFFERING;
                 publish_locked();
+                entered_buffering = true;
             }
             unlock();
+            if (entered_buffering &&
+                (codec_format == RADIO_FORMAT_MP3 || codec_format == RADIO_FORMAT_AAC)) {
+                priming = true;
+                prime_since = now_ms();
+            }
         }
     }
     radio_codec_close(codec);

@@ -433,7 +433,7 @@ static void audio_out_task(void *arg) {
         /* V1.7.x: 有数据 → 打时间戳; 若刚被"空闲静音"关过, 这里恢复功放 + I2S 时钟.
          * (必须在写 I2S 之前恢复, 否则通道禁用时 i2s_channel_write 会超时报错) */
         s_last_data_ms = esp_log_timestamp();
-        if (!s_amp_on) {
+        if (!s_amp_on || !s_tx_on) {
             ensure_out_active();      /* 启 I2S 时钟 → 再开功放 */
             ESP_LOGI(TAG, "恢复出声: 开功放 + 启 I2S 时钟");
         }

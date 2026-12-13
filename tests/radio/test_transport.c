@@ -23,6 +23,10 @@ int main(void) {
     assert(radio_transport_probe(NULL,ts,sizeof(ts))==RADIO_FORMAT_TS);
     const uint8_t id3[] = {'I', 'D', '3', 4, 0, 0, 0, 0, 1, 0, 0xff, 0xf1, 0x50, 0x80};
     assert(radio_transport_probe("audio/mpeg", id3, sizeof(id3)) == RADIO_FORMAT_MP3);
+    const uint8_t midframe_mp3[] = {0x12, 0xff, 0xf1, 0x50, 0x80, 0xff, 0xfb, 0x90, 0x64};
+    assert(radio_transport_probe("audio/mpeg", midframe_mp3, sizeof(midframe_mp3)) == RADIO_FORMAT_MP3);
+    const uint8_t midframe_lt[] = {'<', 0x80, 0xff, 0xfb, 0x90, 0x64};
+    assert(radio_transport_probe("audio/mpeg", midframe_lt, sizeof(midframe_lt)) == RADIO_FORMAT_MP3);
     puts("radio transport URL/format policy tests passed");
     return 0;
 }

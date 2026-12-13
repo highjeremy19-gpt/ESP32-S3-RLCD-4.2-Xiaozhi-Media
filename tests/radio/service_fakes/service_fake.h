@@ -38,6 +38,7 @@ void heap_caps_free(void *);
 StreamBufferHandle_t xStreamBufferCreateStatic(size_t, size_t, uint8_t *, StaticStreamBuffer_t *);
 size_t xStreamBufferSend(StreamBufferHandle_t, const void *, size_t, uint32_t);
 size_t xStreamBufferReceive(StreamBufferHandle_t, void *, size_t, uint32_t);
+size_t xStreamBufferBytesAvailable(StreamBufferHandle_t);
 void vStreamBufferDelete(StreamBufferHandle_t);
 void audio_player_flush_pcm(void);
 bool audio_player_fade_out_pcm(uint32_t);

@@ -11,6 +11,7 @@ extern "C" {
 #include "weather_clock/weather_view.h"
 #include "weather_clock/xiaozhi_service.h"
 #include "home_desktop.h"
+#include "home_dial_icons.h"
 #include "theme_renderer.h"
 #include "os_theme.h"
 #include "weather_clock/home_policy.h"
@@ -644,14 +645,29 @@ struct HomeInk {
         int visible=(bottom-y+3)/19;
         if(count)wrapped(x,y,lines[std::max(0,count-visible)],right,bottom);
     }
-    void digit(int x,int y,int value) const {
-        // Existing 36px clock glyphs are copied at native resolution.
-        const auto &g=kClock36Glyphs[value];
+    void digit70(int x,int y,int value) const {
+        // Existing 70px clock glyphs are copied at native resolution.
+        if(value<0 || value>10)return;
+        const auto &g=kClock70Glyphs[value];
         for(int yy=0;yy<g.height;++yy)for(int xx=0;xx<g.width;++xx) {
             int bit=yy*g.width+xx;
-            if(kClock36Bitmaps[g.bitmap_offset+bit/8]&(0x80>>(bit%8)))
-                dot(x+(29-g.width)/2+xx,y+yy);
+            if(kClock70Bitmaps[g.bitmap_offset+bit/8]&(0x80>>(bit%8)))
+                dot(x+(44-g.width)/2+xx,y+(61-g.height)/2+yy);
         }
+    }
+    void thermometer_icon(int x,int y) const {
+        frame(x+3,y+1,3,8);
+        for(int j=-3;j<=3;++j)for(int i=-3;i<=3;++i)if(i*i+j*j<=9)dot(x+4+i,y+10+j);
+        dot(x+4,y+10,false);
+        line(x+4,y+4,x+4,y+9);
+    }
+    void drop_icon(int x,int y) const {
+        line(x+4,y+1,x+1,y+7);line(x+4,y+1,x+7,y+7);
+        for(int j=-3;j<=3;++j)for(int i=-3;i<=3;++i) {
+            int d=i*i+j*j;
+            if(d<=9 && d>=4)dot(x+4+i,y+8+j);
+        }
+        box(x+3,y+5,3,2,false);
     }
 };
 
@@ -684,40 +700,51 @@ void sleep_badge(const HomeInk &p,int top) {
 void ambient(const HomeInk &p,int top) {
     char city[32]="天气",value[96];Weather weather{};
     bool valid=weather_clock_get_home_weather(city,sizeof(city),&weather);
+    // Row 1: City (left) + original Xiaozhi robot icon & sleep badge (right).
     p.text(16,top+8,city,16,159);sleep_badge(p,top);
-    // Weather shares the same WMO icon mapping as the weather application.
-    if(valid)render_weather_icon(Canvas{p.ctx->lcd,pixel,glyph},16,top+29,20,weather.code);
-    else p.text(20,top+31,"?",16,36);
-    if(valid)std::snprintf(value,sizeof(value),"%s %.0f°C",condition(weather.code),double(weather.temperature));
-    else std::snprintf(value,sizeof(value),"天气待同步");
-    p.text(42,top+29,value,20,230);
+    p.box(16,top+31,214,1);
+    // Row 2: Large 70px-class clock centered across the card + lunar date below.
     time_t now=std::time(nullptr);tm local{};localtime_r(&now,&local);
     if(svc_time_is_valid()) {
         const int digits[]={local.tm_hour/10,local.tm_hour%10,local.tm_min/10,local.tm_min%10};
-        const int xs[]={56,85,131,160};
-        for(int i=0;i<4;++i)p.digit(xs[i],top+64,digits[i]);
-        p.box(121,top+79,3,3);p.box(121,top+91,3,3);
+        const int xs[]={23,69,131,177};
+        for(int i=0;i<4;++i)p.digit70(xs[i],top+42,digits[i]);
+        p.box(120,top+59,5,5);p.box(120,top+79,5,5);
         CalendarDayInfo info{};
         char lunar[64];
         if(calendar_day_info(local,&info) && calendar_format_lunar_date(info,lunar,sizeof(lunar))) {
             std::snprintf(value,sizeof(value),"农历 %s",lunar);
-            p.centered(123,top+113,value,16,230);
+            p.centered(123,top+112,value,16,230);
         }
-    } else p.centered(123,top+69,"时间待同步",20,230);
+    } else p.centered(123,top+64,"时间待同步",20,230);
+    // Row 3: Centered weather icon + condition & outdoor temperature.
+    if(valid) {
+        std::snprintf(value,sizeof(value),"%s %.0f°C",condition(weather.code),double(weather.temperature));
+        int tw=p.width(value,16);
+        int icon_sz=28,gap=8,total=icon_sz+gap+tw;
+        int sx=123-total/2;
+        render_weather_icon(Canvas{p.ctx->lcd,pixel,glyph},sx,top+138,icon_sz,weather.code);
+        p.text(sx+icon_sz+gap,top+144,value,16,230);
+    } else {
+        p.centered(123,top+144,"天气待同步",16,230);
+    }
+    // Row 4: Compact horizontal indoor bar with 1 horizontal & 1 vertical divider.
     float t=0,h=0;bool sensor=weather_clock_get_environment_cached(&t,&h);
-    p.box(7,top+146,232,1);p.box(123,top+146,1,64);
-    p.box(7,top+210,232,1);
-    p.text(20,top+150,"室温",16,113);p.text(136,top+150,"湿度",16,228);
-    p.text(194,top+150,!sensor?"--":h<40?"偏干":h>70?"偏湿":"舒适",16,230);
-    if(sensor)std::snprintf(value,sizeof(value),"%.1f°",double(t));else std::strcpy(value,"--°");
-    p.text(20,top+174,value,24,120);
+    p.box(16,top+178,214,1);
+    p.box(115,top+193,1,22);
+    p.thermometer_icon(17,top+197);
+    if(sensor)std::snprintf(value,sizeof(value),"%.1f°C",double(t));else std::strcpy(value,"--°C");
+    p.text(30,top+194,value,20,112);
+    p.drop_icon(124,top+197);
     if(sensor)std::snprintf(value,sizeof(value),"%.0f%%",double(h));else std::strcpy(value,"--%");
-    p.text(136,top+174,value,24,229);
-    std::snprintf(value,sizeof(value),"%s · 长按",home_greeting(local.tm_hour,svc_time_is_valid()));
-    int x=123-(p.width(value,16)+4+30+4+p.width("唤醒小智",16))/2;
-    p.text(x,top+214,value,16,230);x+=p.width(value,16)+4;
-    p.frame(x,top+213,30,18);p.text(x+3,top+214,"KEY",16,x+29);
-    p.text(x+34,top+214,"唤醒小智",16,230);
+    p.text(136,top+194,value,20,186);
+    const char *comfort=!sensor?"--":h<40?"偏干":h>70?"偏湿":"舒适";
+    if(sensor) {
+        p.round_fill(190,top+194,38,20);
+        p.text(193,top+196,comfort,16,227,true);
+    } else {
+        p.centered(209,top+196,comfort,16,230);
+    }
 }
 
 void voice_card(const HomeInk &p,int top) {
@@ -822,8 +849,8 @@ void dial_draw(const HomeInk &ink,int /*top*/) {
         if(std::abs(angle)>88.4f)continue;
         if(n<7 && (k<center-n/2 || k>=center+(n+1)/2))continue;
         float distance=std::abs(angle)/29.f;
-        float scale=distance<=1?1-distance*.2f:distance<=2?.8f-(distance-1)*.16f:std::max(.48f,.64f-(distance-2)*.14f);
-        float a=angle*pi/180.f;int size=int(44*scale);
+        float scale=distance<=1?1-distance*.18f:distance<=2?.82f-(distance-1)*.09f:std::max(.64f,.73f-(distance-2)*.09f);
+        float a=angle*pi/180.f;int size=int(std::round(44*scale));
         int x=398-int(124*std::cos(a)),y=cy+int(124*std::sin(a));
         bool focus=k==s_dial.target;
         if(focus) {
@@ -832,30 +859,42 @@ void dial_draw(const HomeInk &ink,int /*top*/) {
         } else p.round_box(x-size/2,y-size/2,size,size,1,true);
         HomeInk icon{p.ctx,focus,274};
         int index=home_wrap(k,n);const char *id=host->id?host->id(index):nullptr;
-        if(id && !std::strcmp(id,"radio"))icon.radio_icon(x,y,size*26/44);
-        else {
-            int width=0,height=0,side=size*26/44;
-            const uint8_t *bits=ui_main_icon_bitmap(host->icon_idx(index),&width,&height);
-            if(bits && width>0 && height>0)for(int yy=0;yy<side;++yy)for(int xx=0;xx<side;++xx) {
-                int sx=xx*width/side,sy=yy*height/side;
-                if(bits[sy*((width+7)/8)+sx/8]&(0x80>>(sx%8)))icon.dot(x-side/2+xx,y-side/2+yy);
+        int icon_id=host->icon_idx(index);
+        int side=distance<0.5f?32:24;
+        const uint8_t *dial_bits=home_dial_icon_lookup(id,icon_id,side);
+        if(dial_bits) {
+            int stride=(side+7)/8;
+            for(int yy=0;yy<side;++yy)for(int xx=0;xx<side;++xx)
+                if(dial_bits[yy*stride+xx/8]&(0x80>>(xx%8)))icon.dot(x-side/2+xx,y-side/2+yy);
+        } else {
+            int width=0,height=0;
+            const uint8_t *bits=ui_main_icon_bitmap(icon_id,&width,&height);
+            if(bits && width>0 && height>0) {
+                int stride=(width+7)/8;
+                for(int yy=0;yy<side;++yy)for(int xx=0;xx<side;++xx) {
+                    int x0=xx*width/side,x1=std::max(x0+1,(xx+1)*width/side);
+                    int y0=yy*height/side,y1=std::max(y0+1,(yy+1)*height/side);
+                    bool on=false;
+                    for(int sy=y0;sy<y1 && !on;++sy)for(int sx=x0;sx<x1;++sx)
+                        if(bits[sy*stride+sx/8]&(0x80>>(sx%8))){on=true;break;}
+                    if(on)icon.dot(x-side/2+xx,y-side/2+yy);
+                }
             }
-        }
-        if(distance>2.2f) {
-            int keep=std::clamp(int((3.05f-distance)/.85f*16),0,16);
-            for(int yy=y-size/2;yy<=y+size/2;++yy)for(int xx=x-size/2;xx<=x+size/2;++xx)
-                if(((xx&3)+4*(yy&3))*5%16>=keep)p.dot(xx,yy,false);
         }
     }
     int i=selected();char value[32];std::snprintf(value,sizeof(value),"%02d / %02d",i+1,n);
-    // Native 16px numbers with 2px tracking stay legible on the 1-bit panel.
-    int x=354-(int(std::strlen(value))*10-2)/2;
-    for(const char *ch=value;*ch;++ch,x+=10) {
-        char one[]={*ch,0};p.text(x,cy-36,one,16,398);
-    }
     const char *label=i>=0?host->label(i):"暂无应用";
-    int size=p.width(label,20)>88?16:20;
-    p.centered(354,cy-8,label,size,398);
+    int size=p.width(label,20)>84?16:20;
+    p.centered(355,cy-22,label,size,398);
+    p.box(343,cy+3,24,1);
+    // Native 16px numbers with 2px tracking stay legible on the 1-bit panel.
+    int x=355-(int(std::strlen(value))*10-2)/2;
+    for(const char *ch=value;*ch;++ch,x+=10) {
+        char one[]={*ch,0};p.text(x,cy+9,one,16,398);
+    }
+    if(n>0 && !home_desktop_locked()) {
+        for(int r=0;r<5;++r)p.line(302+r,cy-r,302+r,cy+r);
+    }
     if(home_desktop_locked()) {
         // 1-bit equivalent of a translucent hatch, retaining the wheel silhouette.
         for(int y=OS_STATUS_H;y<274;++y)for(int x=242;x<400;++x) {
@@ -897,7 +936,7 @@ void fusion_render(ui_ctx_t *ctx) {
     dial_draw(p,top);
     p.box(0,OS_STATUS_H,400,1);
     p.box(0,274,400,26,false);p.box(0,274,400,1);
-    const char *left=home_desktop_locked()?"打断 · 待命":s_home_radio_meter_visible?"进入 · 长按唤醒":"进入";
+    const char *left=home_desktop_locked()?"打断 · 待命":"进入 · 长按小智";
     const char *right=home_desktop_locked()?"小智菜单":"切换 · 长按菜单";
     p.box(7,279,30,19);p.text(10,280,"KEY",16,35,true);
     p.text(43,280,left,16,199);

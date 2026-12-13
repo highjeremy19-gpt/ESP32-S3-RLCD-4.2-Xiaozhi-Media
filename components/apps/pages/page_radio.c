@@ -11,13 +11,15 @@
 #include "glyph.h"
 #include "font_zh.h"
 #include "text_marquee.h"
+#include "esp_pm.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 extern bool xiaozhi_radio_handoff_ready(void);
-static bool ready, attempted, wifi_held, waiting_web;
+static bool ready, attempted, wifi_held, waiting_web, cpu_held;
+static esp_pm_lock_handle_t cpu_lock;
 static atomic_bool open_requested;
 static radio_snapshot_t view;
 static uint32_t next_meter;
@@ -80,6 +82,15 @@ bool radio_app_init(void) {
 }
 bool radio_app_active(void) {
     radio_snapshot_t s; return radio_service_get_snapshot(&s) && s.requested;
+}
+static void radio_cpu_boost_set(bool on) {
+    if (on && !cpu_held) {
+        if (!cpu_lock && esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "radio_cpu", &cpu_lock) != ESP_OK) return;
+        if (esp_pm_lock_acquire(cpu_lock) == ESP_OK) cpu_held = true;
+    } else if (!on && cpu_held) {
+        esp_pm_lock_release(cpu_lock);
+        cpu_held = false;
+    }
 }
 void radio_app_background_tick(void) {
     if (!radio_app_init()) return;
@@ -364,17 +375,24 @@ static void meter_sample(uint32_t now,bool playing,int sample) {
     if(sample<0)sample=0;
     if(sample>1000)sample=1000;
     if((uint16_t)sample>meter_peak)meter_peak=(uint16_t)sample;
-    if((uint32_t)(now-meter_window_start)<METER_WINDOW_MS)return;
-    /* A blocked UI cannot observe the missing windows. Clear stale history
-     * rather than implying those unobserved samples were continuous audio. */
-    if((uint32_t)(now-meter_window_start)>METER_WINDOW_MS*2) {
+    uint32_t elapsed=(uint32_t)(now-meter_window_start);
+    if(elapsed<METER_WINDOW_MS)return;
+    /* Only clear stale history after a genuine long UI pause (>1s), not a
+     * transient 200-500 ms LCD flush or network jitter that would visibly
+     * collapse the waveform to zero. */
+    if(elapsed>METER_WINDOW_MS*10) {
         memset(meter_history,0,sizeof(meter_history));meter_head=0;
         memset(meter_caps,0,sizeof(meter_caps));memset(meter_velocity,0,sizeof(meter_velocity));
+        meter_window_start=now;
+    } else if(elapsed>=METER_WINDOW_MS*2) {
+        meter_window_start=now;
+    } else {
+        meter_window_start+=METER_WINDOW_MS;
     }
     meter_history[meter_head]=meter_peak;
     meter_head=(meter_head+1)%METER_COLUMNS;
     meter_caps_step();
-    meter_peak=0;meter_window_start=now;meter_dirty=true;
+    meter_peak=0;meter_dirty=true;
 }
 static int meter_height(int column) {
     return 1+(int)((uint32_t)meter_history[(meter_head+(size_t)column)%METER_COLUMNS]*(METER_BAR_HEIGHT-1)/1000);
@@ -561,7 +579,7 @@ static void render(ui_ctx_t *ctx) {
     const char *hint="[KEY] 切台/播停 | [BOOT] 选台 | 长按返回";
     int hint_width=radio_text_width(hint,16);
     radio_text(ctx,(400-hint_width)/2,278,hint,16,hint_width,false);
-    next_meter=os_millis()+333;
+    next_meter=os_millis()+METER_WINDOW_MS;
 }
 static void enter(ui_ctx_t *ctx) {
     list_mode=false;os_statusbar_show(true);meter_reset(os_millis());
@@ -595,19 +613,26 @@ static void poll(ui_ctx_t *ctx) {
     if(strcmp(snap.station_id,view.station_id))meter_reset(now);
     meter_sample(now,available && snap.requested && snap.state==RADIO_STATE_PLAYING && !audio_player_is_muted(),audio_player_get_meter());
     if(ctx->modal_active || ctx->needs_redraw)return;
+    size_t prev_title_off=title_scroll.offset,prev_choice_off=choice_scroll.offset;
     if(marquee_update(now)) {
         if(list_mode){ctx->needs_redraw=true;return;}
-        title_draw(ctx);
-        st7305_set_window(ctx->lcd,74,44,151,27);st7305_flush(ctx->lcd);st7305_set_full_window(ctx->lcd);
-        sidebar_draw(ctx);
-        st7305_set_window(ctx->lcd,239,32,161,238);st7305_flush(ctx->lcd);st7305_set_full_window(ctx->lcd);
+        bool title_moved=title_scroll.offset!=prev_title_off;
+        bool choice_moved=choice_scroll.offset!=prev_choice_off;
+        if(title_moved || !choice_moved) {
+            title_draw(ctx);
+            st7305_set_window(ctx->lcd,74,44,151,27);st7305_flush(ctx->lcd);st7305_set_full_window(ctx->lcd);
+        }
+        if(choice_moved || !title_moved) {
+            sidebar_draw(ctx);
+            st7305_set_window(ctx->lcd,239,32,161,238);st7305_flush(ctx->lcd);st7305_set_full_window(ctx->lcd);
+        }
     }
     if(list_mode)return;
     if(shown_volume!=radio_volume_step()) {
         volume_draw(ctx);st7305_set_window(ctx->lcd,12,249,213,16);st7305_flush(ctx->lcd);st7305_set_full_window(ctx->lcd);
     }
     if((int32_t)(now-next_meter)>=0 && meter_dirty) {
-        next_meter=now+333;
+        next_meter=now+METER_WINDOW_MS;
         meter_draw(ctx);st7305_set_window(ctx->lcd,METER_LEFT,METER_TOP,METER_WIDTH,METER_HEIGHT);st7305_flush(ctx->lcd);st7305_set_full_window(ctx->lcd);
     }
 }
@@ -628,6 +653,8 @@ static void sleep_tick(ui_ctx_t *ctx) {
 static void tick(ui_ctx_t *ctx) {
     sleep_tick(ctx);
     radio_app_background_tick();
+    radio_cpu_boost_set(ctx->current_page == OS_PAGE_RADIO || radio_app_active() ||
+                        radio_web_is_running() || waiting_web);
     if(waiting_web) {
         if(wifi_manager_is_connected()) {
             waiting_web=false;

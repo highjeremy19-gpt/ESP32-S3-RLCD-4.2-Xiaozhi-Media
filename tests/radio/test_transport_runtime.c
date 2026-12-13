@@ -34,7 +34,7 @@ int esp_crt_bundle_attach(void *ctx) { (void)ctx; return 0; }
 int64_t esp_timer_get_time(void) { now += 100000; return now; }
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) {
     assert(config->crt_bundle_attach == esp_crt_bundle_attach);
-    assert(config->disable_auto_redirect && config->timeout_ms <= 5000);
+    assert(config->disable_auto_redirect && config->timeout_ms <= 12000);
     struct fake_http_client *client = calloc(1, sizeof(*client)); assert(client);
     client->config = *config;
     client->body=body;client->size=body_size;
@@ -48,7 +48,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
 int esp_http_client_set_header(esp_http_client_handle_t cl, const char *k, const char *v) {
     (void)cl; assert(!strcmp(k, "Icy-MetaData") && !strcmp(v, "1")); return 0;
 }
-int esp_http_client_set_timeout_ms(esp_http_client_handle_t cl, int n) { (void)cl; assert(n > 0 && n <= 5000); return 0; }
+int esp_http_client_set_timeout_ms(esp_http_client_handle_t cl, int n) { (void)cl; assert(n > 0 && n <= 12000); return 0; }
 int esp_http_client_open(esp_http_client_handle_t cl, int n) { (void)cl; assert(n == 0); ++opens; return open_error; }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t cl) {
     if(header_error){errno=ETIMEDOUT;return -ESP_ERR_HTTP_EAGAIN;}
@@ -117,7 +117,7 @@ int main(void) {
     assert(radio_transport_run("http://example.org/live", &callbacks, NULL) == RADIO_STREAM_HTTP);
     reset(); timeout_only = true;
     assert(radio_transport_run("http://example.org/live", &callbacks, NULL) == RADIO_STREAM_NETWORK);
-    assert(cleanups == 1 && reads > 1 && reads < 100);
+    assert(cleanups == 1 && reads > 1 && reads < 200);
     reset();open_error=0x7002;
     assert(radio_transport_run("https://example.org/live?secret=hidden",&callbacks,NULL)==RADIO_STREAM_NETWORK);
     assert(strstr(last_log,"stage=open")&&strstr(last_log,"bytes=0")&&cleanups==1&&reads==0);
