@@ -4,12 +4,12 @@
   "image": "ESP32-S3-RLCD-4.2-Xiaozhi-Media-16MB.bin",
   "flash_offset": "0x0",
   "bytes": 16777216,
-  "sha256": "786e3469f13b6690dcbf7dc2d3562a53994e95f147ca38d9a09232479af6ac9e",
+  "sha256": "22201da82cba5af4df26a8f510c88530725dba268b215a343fa59bded47d66bd",
   "segments": {
     "bootloader.bin": {
       "offset": "0x0",
       "bytes": 21232,
-      "sha256": "86b5ab01631115cc23488a6eb2aabf2c1aad0c7f88c8439ecba1bd06dbb6035a"
+      "sha256": "6ad0b94ccfbe19b54bc116c407cd2a49181d201b131ddce0f4489d1b60b6a980"
     },
     "partition-table.bin": {
       "offset": "0x8000",
@@ -18,8 +18,8 @@
     },
     "application.bin": {
       "offset": "0x60000",
-      "bytes": 4905632,
-      "sha256": "d2bb2a1eddb7117dfd754ba5113987369dca898cd6226f5ea04777baa9b41e1d"
+      "bytes": 4926000,
+      "sha256": "d3a23405c6adc287181c803002e12796ed86fcd86b451a8658de7333840835b2"
     },
     "srmodels.bin": {
       "offset": "0xfa0000",
@@ -43,7 +43,7 @@
     }
   },
   "dependency_lock_sha256": "057c4b93ecbcdba377b345c7400d7bdeee3a1cb9d1b90a4c2696e8c5da28fca5",
-  "build_source_sha256": "cd9c95257c5e20879dce2ef6af2bd88156425f9f4da2e20d195c381470dbc298",
+  "build_source_sha256": "f7effd7fd4f72a6f4f18970cbd57bfdf8106e92c6114c462b419e819c390c221",
   "hardware_flashed": false,
   "dictionary_roms_included": false
 }

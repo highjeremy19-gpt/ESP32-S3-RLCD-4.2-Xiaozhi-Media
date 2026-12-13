@@ -20,6 +20,8 @@
 
 ## 游戏、数据与外部依赖
 
+网页烧录参考 LinIT-L/ESP32-S3-RLCD-BBK 的页面流程，使用上游原样提供的 esptool-js 浏览器包。相关来源提交、Espressif Apache-2.0 许可和包内 pako MIT / Zlib 许可见 [flash/README.md](flash/README.md) 与 `flash/LICENSE-*.txt`。原页面的上游固件下载与镜像站已移除。
+
 保留原工程已有模拟器源码与组件许可，不额外添加游戏 ROM、BIOS、商店下载包或未知来源的系统数据。`system_image/` 仅包含可选数据说明，没有附带词典 ROM，参阅开发说明。
 
 ESP-IDF 和托管组件源码由开发环境获取，版本通过开发环境和 `dependencies.lock` 固定。安装包包含这些依赖参与构建的二进制内容，并收集 ESP-IDF、托管组件及工程内的许可文件，各自许可仍然适用。Radio Browser、音频流、小智与天气等服务的地址不授予对节目、服务或数据的额外权利；本次不附带设备激活凭据和用户运行数据。
