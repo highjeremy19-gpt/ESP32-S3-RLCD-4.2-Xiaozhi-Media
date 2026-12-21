@@ -106,8 +106,10 @@ static esp_err_t core_prefix_redirect(httpd_req_t *req)
 
 static esp_err_t core_root_handler(httpd_req_t *req)
 {
-    /* 优先跳到标记 is_default 的应用；没有就退到"第一个注册的应用"，
-     * 这样只开收藏夹时访问 http://设备IP/ 也直接进 /fav/，不留白页。 */
+    /* 优先用标记 is_default 的应用；没有就退到"第一个注册的应用"。
+     * 2026-12-18: 默认应用的入口页直接挂在 "/" 上返回（不再 302 到 /wifi/），
+     * 这样手机浏览器输 http://8.8.8.8/ 或 http://<设备IP>/ 就直接是主页；
+     * 页面里的接口地址全部写成绝对路径，所以 "/" 和 "/wifi/" 两种访问都正常。 */
     int pick = -1;
     for (int i = 0; i < WEB_CORE_MAX_APPS; i++) {
         if (!s_apps[i].used || !s_apps[i].prefix[0]) continue;
@@ -115,8 +117,19 @@ static esp_err_t core_root_handler(httpd_req_t *req)
         if (pick < 0) pick = i;
     }
     if (pick >= 0) {
+        web_app_slot_t *a = &s_apps[pick];
+        for (size_t k = 0; k < a->n_uris; k++) {
+            web_slot_t *s = &a->slots[k];
+            if (!s->used || !s->orig.handler) continue;
+            if (strcmp(s->orig.uri, "/") != 0) continue;
+            if (s->orig.method != HTTP_GET && s->orig.method != HTTP_ANY) continue;
+            if (s->need_auth && !web_core_auth_check(req))
+                return web_core_send_err(req, "401 Unauthorized", "auth");
+            return s->orig.handler(req);
+        }
+        /* 兜底：默认应用没有 "/" 入口页时保持旧行为，302 到前缀 */
         char loc[WEB_CORE_URI_MAX];
-        snprintf(loc, sizeof(loc), "%s/", s_apps[pick].prefix);
+        snprintf(loc, sizeof(loc), "%s/", a->prefix);
         httpd_resp_set_status(req, "302 Found");
         httpd_resp_set_hdr(req, "Location", loc);
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -145,7 +158,7 @@ esp_err_t web_core_start(uint16_t port)
      *   · max_open_sockets 6：LWIP 总共 10 个，给客户端连接留余量 */
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port        = port ? port : 80;
-    cfg.max_uri_handlers   = 24;
+    cfg.max_uri_handlers   = 32;
     cfg.max_open_sockets   = 6;
     cfg.stack_size         = 8192;
     cfg.lru_purge_enable   = true;

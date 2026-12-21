@@ -146,6 +146,7 @@ typedef enum {
     OS_PAGE_ALARM,                 /* 闹钟：列表/滚轮新建/全屏响铃 */
     OS_PAGE_MEMO,                  /* 备忘录：待办清单/小智语音同步 */
     OS_PAGE_RADIO,                 /* builtin network radio */
+    OS_PAGE_WEATHER_TODO,          /* 天气-待办：天气+今天要做独立应用（可翻页显示更多待办） */
     OS_PAGE_COUNT
 } os_page_t;
 

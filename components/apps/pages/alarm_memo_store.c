@@ -17,7 +17,9 @@
 #define AM_NVS_NS       "alarm_memo"
 #define AM_NVS_ALARMS   "alarms_v1"
 #define AM_NVS_MEMOS    "memos_v1"
+#define AM_NVS_TODOS    "todos_v1"
 #define AM_BLOB_MAGIC   0x414D3031u /* "AM01" */
+#define TODO_BLOB_MAGIC 0x544F4431u /* "TOD1" */
 
 typedef struct {
     uint32_t     magic;
@@ -33,6 +35,11 @@ typedef struct {
     memo_item_t items[MEMO_MAX_COUNT];
 } memo_blob_t;
 
+typedef struct {
+    uint32_t    magic;
+    todo_item_t items[TODO_MAX_COUNT];
+} todo_blob_t;
+
 static alarm_item_t s_alarms[ALARM_MAX_COUNT];
 static int          s_alarm_count = 0;
 static uint32_t     s_alarm_next_id = 1;
@@ -42,6 +49,10 @@ static memo_item_t  s_memos[MEMO_MAX_COUNT];
 static int          s_memo_count = 0;
 static uint32_t     s_memo_next_id = 1;
 static bool         s_memos_dirty = false;
+
+static todo_item_t  s_todos[TODO_MAX_COUNT];
+static bool         s_todos_dirty = false;
+static uint32_t     s_todo_generation = 1;
 
 static bool         s_inited = false;
 static uint32_t     s_generation = 1;
@@ -76,24 +87,7 @@ static void sort_alarms_locked(void) {
     }
 }
 
-static void sort_memos_locked(void) {
-    /* Order: incomplete+pinned -> incomplete -> done; newer id first within same bucket */
-    for (int i = 1; i < s_memo_count; i++) {
-        memo_item_t key = s_memos[i];
-        int j = i - 1;
-        while (j >= 0) {
-            const memo_item_t *a = &s_memos[j];
-            bool swap = false;
-            if (a->done != key.done) swap = (a->done > key.done);
-            else if (a->pinned != key.pinned) swap = (a->pinned < key.pinned);
-            else swap = (a->id < key.id);
-            if (!swap) break;
-            s_memos[j + 1] = s_memos[j];
-            j--;
-        }
-        s_memos[j + 1] = key;
-    }
-}
+
 
 static void format_today_mmdd(char out[8]) {
 #ifndef ALARM_MEMO_HOST_TEST
@@ -138,11 +132,20 @@ void alarm_memo_store_init(void) {
                 memcpy(s_memos, mb.items, sizeof(memo_item_t) * mb.count);
                 s_memo_count = (int)mb.count;
                 s_memo_next_id = mb.next_id ? mb.next_id : 1;
-                sort_memos_locked();
+                /* 保持 NVS 里保存的顺序（用户在网页上拖拽过的顺序），不再按规则重排 */
+            }
+            todo_blob_t tb;
+            len = sizeof(tb);
+            if (svc_nvs_get_blob(h, AM_NVS_TODOS, &tb, &len) == ESP_OK &&
+                len == sizeof(tb) && tb.magic == TODO_BLOB_MAGIC) {
+                memcpy(s_todos, tb.items, sizeof(todo_item_t) * TODO_MAX_COUNT);
             }
             svc_nvs_close(h);
         }
-        ESP_LOGI(AM_TAG, "loaded alarms=%d memos=%d", s_alarm_count, s_memo_count);
+        int todo_n = 0;
+        for (int i = 0; i < TODO_MAX_COUNT; i++) if (s_todos[i].text[0]) todo_n++;
+        ESP_LOGI(AM_TAG, "loaded alarms=%d memos=%d todos=%d",
+                 s_alarm_count, s_memo_count, todo_n);
 #endif
     }
     am_unlock();
@@ -151,9 +154,10 @@ void alarm_memo_store_init(void) {
 void alarm_memo_store_flush_nvs(void) {
 #ifndef ALARM_MEMO_HOST_TEST
     if (!s_inited) return;
-    bool save_a = false, save_m = false;
+    bool save_a = false, save_m = false, save_t = false;
     alarm_blob_t ab;
     memo_blob_t mb;
+    todo_blob_t tb;
 
     am_lock();
     if (s_alarms_dirty) {
@@ -174,13 +178,21 @@ void alarm_memo_store_flush_nvs(void) {
         s_memos_dirty = false;
         save_m = true;
     }
+    if (s_todos_dirty) {
+        memset(&tb, 0, sizeof(tb));
+        tb.magic = TODO_BLOB_MAGIC;
+        memcpy(tb.items, s_todos, sizeof(todo_item_t) * TODO_MAX_COUNT);
+        s_todos_dirty = false;
+        save_t = true;
+    }
     am_unlock();
 
-    if (!save_a && !save_m) return;
+    if (!save_a && !save_m && !save_t) return;
     nvs_handle_t h;
     if (svc_nvs_open(AM_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
     if (save_a) (void)svc_nvs_set_blob(h, AM_NVS_ALARMS, &ab, sizeof(ab));
     if (save_m) (void)svc_nvs_set_blob(h, AM_NVS_MEMOS, &mb, sizeof(mb));
+    if (save_t) (void)svc_nvs_set_blob(h, AM_NVS_TODOS, &tb, sizeof(tb));
     (void)svc_nvs_commit(h);
     svc_nvs_close(h);
 #endif
@@ -423,12 +435,12 @@ int memo_store_add(const char *text, const char *date_mmdd, bool pinned, uint16_
     if (date_mmdd && date_mmdd[0]) copy_str(item.date, sizeof(item.date), date_mmdd);
     else format_today_mmdd(item.date);
     copy_str(item.text, sizeof(item.text), text);
-    s_memos[s_memo_count++] = item;
-    sort_memos_locked();
+    /* 新备忘插到最前面（和旧行为一致），不动用户拖拽排好的其他条目顺序 */
+    if (s_memo_count > 0)
+        memmove(&s_memos[1], &s_memos[0], sizeof(memo_item_t) * (size_t)s_memo_count);
+    s_memos[0] = item;
+    s_memo_count++;
     int idx = 0;
-    for (int i = 0; i < s_memo_count; i++) {
-        if (s_memos[i].id == item.id) { idx = i; break; }
-    }
     s_memos_dirty = true;
     s_generation++;
     if (out_id) *out_id = item.id;
@@ -441,7 +453,6 @@ bool memo_store_toggle_done(int index, bool *out_done) {
     if (index < 0 || index >= s_memo_count) { am_unlock(); return false; }
     s_memos[index].done = s_memos[index].done ? 0 : 1;
     if (out_done) *out_done = (s_memos[index].done != 0);
-    sort_memos_locked();
     s_memos_dirty = true;
     s_generation++;
     am_unlock();
@@ -453,7 +464,17 @@ bool memo_store_toggle_pin(int index, bool *out_pinned) {
     if (index < 0 || index >= s_memo_count) { am_unlock(); return false; }
     s_memos[index].pinned = s_memos[index].pinned ? 0 : 1;
     if (out_pinned) *out_pinned = (s_memos[index].pinned != 0);
-    sort_memos_locked();
+    s_memos_dirty = true;
+    s_generation++;
+    am_unlock();
+    return true;
+}
+
+bool memo_store_update(int index, const char *text) {
+    if (!text || !text[0]) return false;
+    am_lock();
+    if (index < 0 || index >= s_memo_count) { am_unlock(); return false; }
+    copy_str(s_memos[index].text, sizeof(s_memos[index].text), text);
     s_memos_dirty = true;
     s_generation++;
     am_unlock();
@@ -486,6 +507,181 @@ int memo_store_clear_done(void) {
     }
     am_unlock();
     return removed;
+}
+
+bool memo_store_reorder(const uint16_t *ids, int n) {
+    if (n < 0 || n > MEMO_MAX_COUNT) return false;
+    am_lock();
+    if (n == 0) { am_unlock(); return true; }
+    static memo_item_t temp[MEMO_MAX_COUNT];
+    static bool used[MEMO_MAX_COUNT];
+    memset(used, 0, sizeof(used));
+    int dst = 0;
+    for (int k = 0; k < n; k++) {
+        int idx = -1;
+        for (int i = 0; i < s_memo_count; i++) {
+            if (!used[i] && s_memos[i].id == ids[k]) { idx = i; break; }
+        }
+        if (idx >= 0) { used[idx] = true; temp[dst++] = s_memos[idx]; }
+    }
+    for (int i = 0; i < s_memo_count; i++) {
+        if (!used[i]) temp[dst++] = s_memos[i];
+    }
+    memcpy(s_memos, temp, sizeof(memo_item_t) * dst);
+    s_memo_count = dst;
+    s_memos_dirty = true;
+    s_generation++;
+    am_unlock();
+    return true;
+}
+
+/* ==================== Todo 快照（/api/todo 兼容层） ==================== */
+
+static void copy_todo_str(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0) return;
+    dst[0] = '\0';
+    if (!src) return;
+    size_t len = strlen(src);
+    if (len > cap - 1) {
+        len = cap - 1;
+        while (len > 0 && (src[len] & 0xC0) == 0x80) len--;  /* 不切断 UTF-8 多字节 */
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+int todo_store_count(void) {
+    am_lock();
+    int n = 0;
+    for (int i = 0; i < TODO_MAX_COUNT; i++) if (s_todos[i].text[0]) n++;
+    am_unlock();
+    return n;
+}
+
+bool todo_store_get(int index, todo_item_t *out) {
+    if (!out) return false;
+    am_lock();
+    bool ok = (index >= 0 && index < TODO_MAX_COUNT && s_todos[index].text[0]);
+    if (ok) *out = s_todos[index];
+    am_unlock();
+    return ok;
+}
+
+bool todo_store_is_empty(void) {
+    am_lock();
+    bool empty = true;
+    for (int i = 0; i < TODO_MAX_COUNT; i++) {
+        if (s_todos[i].text[0]) { empty = false; break; }
+    }
+    am_unlock();
+    return empty;
+}
+
+uint32_t todo_store_generation(void) {
+    am_lock();
+    uint32_t g = s_todo_generation;
+    am_unlock();
+    return g;
+}
+
+void todo_store_replace(const todo_item_t *items, int n) {
+    am_lock();
+    todo_item_t incoming[TODO_MAX_COUNT];
+    memset(incoming, 0, sizeof(incoming));
+    int in_n = 0;
+    int cnt = n < 0 ? 0 : n;
+    if (cnt > TODO_MAX_COUNT) cnt = TODO_MAX_COUNT;
+    for (int i = 0; i < cnt && items; i++) {
+        if (!items[i].text[0]) continue;
+        incoming[in_n].done = items[i].done ? 1 : 0;
+        copy_todo_str(incoming[in_n].text, sizeof(incoming[in_n].text), items[i].text);
+        in_n++;
+    }
+    /* 2026-12-18: 新快照里还是同一批文本时沿用设备当前顺序，
+       这样网页里拖动排好的顺序不会被 APK 下一次同步冲掉；新增/改名的条目按 APK 顺序排后面。 */
+    todo_item_t merged[TODO_MAX_COUNT];
+    memset(merged, 0, sizeof(merged));
+    bool used[TODO_MAX_COUNT] = {false};
+    int dst = 0;
+    for (int i = 0; i < TODO_MAX_COUNT; i++) {
+        if (!s_todos[i].text[0]) continue;
+        for (int j = 0; j < in_n; j++) {
+            if (!used[j] && !strcmp(incoming[j].text, s_todos[i].text)) {
+                merged[dst++] = incoming[j];
+                used[j] = true;
+                break;
+            }
+        }
+    }
+    for (int j = 0; j < in_n && dst < TODO_MAX_COUNT; j++) {
+        if (!used[j]) merged[dst++] = incoming[j];
+    }
+    memcpy(s_todos, merged, sizeof(s_todos));
+    s_todos_dirty = true;
+    s_todo_generation++;
+    am_unlock();
+}
+
+bool todo_store_set_done(int index, bool done) {
+    am_lock();
+    bool ok = (index >= 0 && index < TODO_MAX_COUNT && s_todos[index].text[0]);
+    if (ok) {
+        s_todos[index].done = done ? 1 : 0;
+        s_todos_dirty = true;
+        s_todo_generation++;
+    }
+    am_unlock();
+    return ok;
+}
+
+bool todo_store_update(int index, const char *text) {
+    if (!text || !text[0]) return false;
+    am_lock();
+    bool ok = (index >= 0 && index < TODO_MAX_COUNT && s_todos[index].text[0]);
+    if (ok) {
+        copy_todo_str(s_todos[index].text, sizeof(s_todos[index].text), text);
+        s_todos_dirty = true;
+        s_todo_generation++;
+    }
+    am_unlock();
+    return ok;
+}
+
+bool todo_store_delete(int index) {
+    am_lock();
+    bool ok = (index >= 0 && index < TODO_MAX_COUNT && s_todos[index].text[0]);
+    if (ok) {
+        s_todos[index].text[0] = '\0';
+        s_todos[index].done = 0;
+        s_todos_dirty = true;
+        s_todo_generation++;
+    }
+    am_unlock();
+    return ok;
+}
+
+bool todo_store_reorder(const int *slots, int n) {
+    if (n < 0 || n > TODO_MAX_COUNT) return false;
+    am_lock();
+    if (n == 0) { am_unlock(); return true; }
+    todo_item_t temp[TODO_MAX_COUNT];
+    memset(temp, 0, sizeof(temp));
+    bool used[TODO_MAX_COUNT] = {false};
+    int dst = 0;
+    for (int k = 0; k < n; k++) {
+        int i = slots ? slots[k] : -1;
+        if (i < 0 || i >= TODO_MAX_COUNT || used[i] || !s_todos[i].text[0]) continue;
+        used[i] = true;
+        temp[dst++] = s_todos[i];
+    }
+    for (int i = 0; i < TODO_MAX_COUNT; i++) {
+        if (!used[i] && s_todos[i].text[0]) temp[dst++] = s_todos[i];
+    }
+    memcpy(s_todos, temp, sizeof(s_todos));
+    s_todos_dirty = true;
+    s_todo_generation++;
+    am_unlock();
+    return true;
 }
 
 /* ==================== Xiaozhi MCP Handlers ==================== */

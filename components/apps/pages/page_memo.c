@@ -14,6 +14,7 @@
 #include "svc_time.h"
 #include "ui_common.h"
 #include "wifi_manager.h"
+#include "memo_web.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +29,7 @@ static int  s_menu_sel = 0;
 static bool s_detail_open = false;
 static uint32_t s_last_gen = 0;
 static int  s_last_min_drawn = -1;
+static bool s_web_ok = false;      /* 手机网页服务已启动（进入页面时尝试）*/
 
 static const char *const s_menu_items[5] = {
     "标记完成/未完成",
@@ -263,9 +265,16 @@ static void p_memo_render(ui_ctx_t *ctx) {
         }
     }
 
-    /* 底部语音提示条 */
-    draw_box(lcd, 10, 234, UI_SCREEN_W - 20, 28, false, false);
-    ui_text16c(lcd, UI_SCREEN_W / 2, 240, "语音新增：长按 KEY 对小智说 “记一下…”", false);
+    /* 底部提示条：手机网页可用时显示访问地址，否则提示语音新增 */
+    char url[64];
+    if (s_web_ok && memo_web_get_url(url, sizeof(url))) {
+        draw_box(lcd, 10, 230, UI_SCREEN_W - 20, 38, false, false);
+        ui_text16c(lcd, UI_SCREEN_W / 2, 233, "手机连同一网络，浏览器打开：", false);
+        ui_text16c(lcd, UI_SCREEN_W / 2, 251, url, false);
+    } else {
+        draw_box(lcd, 10, 234, UI_SCREEN_W - 20, 28, false, false);
+        ui_text16c(lcd, UI_SCREEN_W / 2, 240, "语音新增：长按 KEY 对小智说 “记一下…”", false);
+    }
 
     /* 双键页脚 */
     draw_hline(lcd, 0, UI_SCREEN_W - 1, UI_SCREEN_H - 26, ST7305_COLOR_BLACK);
@@ -374,12 +383,17 @@ static void p_memo_enter(ui_ctx_t *ctx) {
     s_detail_open = false;
     s_last_gen = alarm_memo_store_generation();
     s_last_min_drawn = -1;
+    /* 手机网页服务：已连 Wi-Fi 或 AP 手柄服务在跑时启动，页面底部显示访问地址 */
+    s_web_ok = (memo_web_start() == ESP_OK);
+    if (s_web_ok) memo_web_hold_idle(true);
     if (ctx) ctx->needs_redraw = true;
 }
 
 static void p_memo_exit(ui_ctx_t *ctx) {
     (void)ctx;
     alarm_memo_store_flush_nvs();
+    if (s_web_ok) memo_web_hold_idle(false);
+    s_web_ok = false;
 }
 
 static void p_memo_poll(ui_ctx_t *ctx) {
@@ -387,6 +401,8 @@ static void p_memo_poll(ui_ctx_t *ctx) {
     uint32_t gen = alarm_memo_store_generation();
     if (gen != s_last_gen) {
         s_last_gen = gen;
+        /* 手机网页的改动在 httpd 任务里只改内存；这里在主任务落盘 NVS */
+        alarm_memo_store_flush_nvs();
         ctx->needs_redraw = true;
     }
     if (svc_time_is_valid()) {

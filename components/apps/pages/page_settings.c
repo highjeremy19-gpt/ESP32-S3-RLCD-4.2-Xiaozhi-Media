@@ -727,12 +727,11 @@ static void open_wp_min_dlg(ui_ctx_t *ctx) {
  *   所以这里读出来也要过一遍归一 —— 否则老用户会看到界面选中"不关机"。 */
 static int shutgrp_min_get(void) {
     /* ⚠ 必须与 wallpapers.c:wp_ss_prime() 同一口径(那里也调 wp_shut_mins_norm)。 */
-    return wp_shut_mins_norm((int)svc_cfg_get_i32(SLEEP_NS, "wp_shut", 3));
+    return wp_shut_mins_norm((int)svc_cfg_get_i32(SLEEP_NS, "wp_shut", 0));
 }
 static int shutgrp_index_of(int min) {
     for (int i = 0; i < SHUTGRP_MINS_N; i++) if (s_shutgrp_mins[i] == min) return i;
-    /* 归一后必命中; 万一没命中, 落到"3 分钟"这个默认档(绝不落到 0=不关机) */
-    for (int i = 0; i < SHUTGRP_MINS_N; i++) if (s_shutgrp_mins[i] == 3) return i;
+    /* 归一后必命中; 万一没命中, 落到"不关机"默认档(0) */
     return 0;
 }
 static void open_shutgrp_min_dlg(ui_ctx_t *ctx) {

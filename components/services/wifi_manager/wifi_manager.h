@@ -157,6 +157,15 @@ bool wifi_manager_ap_is_on(void);
 /* 当前 AP 的 IPv4（"8.8.8.8"）；未开热点返回 false。 */
 bool wifi_manager_ap_get_ip(char *out, size_t cap);
 
+/* 2026-12-17 网络模式（网页 /wifi/ 切换, 持久化）：
+ * 热点(AP)模式 = 开机自带热点 BBK-WIFI-handle（手机连上即可用网页配置）；
+ * 路由器(STA)模式 = 只连路由器不开热点. 未存过时: 没配过网络 => AP, 配过 => STA. */
+#define WIFI_SETUP_AP_SSID      "BBK-WIFI-handle"
+#define WIFI_SETUP_AP_CHANNEL   6
+#define WIFI_SETUP_AP_MAX_CONN  4
+bool wifi_manager_ap_mode(void);
+void wifi_manager_set_ap_mode(bool on);
+
 #ifdef __cplusplus
 }
 #endif

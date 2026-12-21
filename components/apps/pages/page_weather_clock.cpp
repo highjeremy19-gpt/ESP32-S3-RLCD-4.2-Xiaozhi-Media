@@ -6,6 +6,7 @@ extern "C" {
 #include "power_status.h"
 #include "connection_status.h"
 #include "svc_rtc.h"
+#include "alarm_memo_store.h"
 }
 #include "weather_clock/weather_core.h"
 #include "weather_clock/weather_city.h"
@@ -43,6 +44,7 @@ std::atomic<bool> active{false},worker_running{false},wifi_ready{false};
 std::atomic<bool> http_owned{false},parse_pending{false},refresh{false},changed{false};
 std::atomic<unsigned> location_generation{0};
 std::atomic<int> location_request{-1},page_to_save{-1};
+std::atomic<int> todo_page_index{0};   /* 天气-待办：当前待办页 */
 char *body;
 char owned_url[384];
 size_t body_length;
@@ -258,7 +260,7 @@ bool ensure_model() {
         void *p=heap_caps_malloc(sizeof(Model),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
         if(!p)return false;
         model=new(p)Model{};
-        model->page=Page(svc_cfg_get_u8(ConfigNamespace,"page",0)%int(Page::Count));
+        model->page=Page(svc_cfg_get_u8(ConfigNamespace,"page",int(Page::Schedule))%int(Page::Count));
         load_sound_settings();
     }
     if(!location_valid)load_config();
@@ -418,7 +420,7 @@ void clock_menu_selected(ui_ctx_t *ctx,int result,void *) {
     if(result==0){os_dialog_mark_handled(ctx);time_sync_start(ctx);}
     else if(result==1)open_weather_sync(ctx);
     else if(result==2) {
-        static const char *items[]={"天气时钟","星期图像","天气看板","温湿时钟","日历","温湿历史","聚合时钟"};
+        static const char *items[]={"天气时钟","星期图像","天气看板","温湿时钟","日历","温湿历史","聚合时钟","日程"};
         int selected;{Guard lock;selected=int(model->page);}
         os_dialog_list(ctx,"选择页面",items,int(Page::Count),selected,[](ui_ctx_t *,int i,void *) {
             if(i>=0 && i<int(Page::Count)){Guard lock;model->page=Page(i);model->month_offset=0;page_to_save=i;changed=true;}
@@ -443,6 +445,13 @@ void tick(ui_ctx_t *ctx) {
     if(os_screensaver_active())return;
     if(!worker_running)ensure_worker();
     time_sync_poll(ctx);
+    static uint32_t last_todo_gen = todo_store_generation();
+    uint32_t todo_gen = todo_store_generation();
+    if (todo_gen != last_todo_gen) {
+        last_todo_gen = todo_gen;
+        alarm_memo_store_flush_nvs();
+        if (ctx) ctx->needs_redraw = true;
+    }
     if(refresh.exchange(false) || generation!=observed_generation){next_fetch=os_millis();observed_generation=generation;}
     if(wifi_ready && !http_owned && !parse_pending && wifi_manager_is_connected() &&
         int32_t(os_millis()-next_fetch)>=0 && netc_state()==NETC_IDLE) {
@@ -455,6 +464,7 @@ void tick(ui_ctx_t *ctx) {
                     "https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f"
                     "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m"
                     "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"
+                    "&hourly=relative_humidity_2m"
                     "&forecast_days=7&timezone=Asia%%2FShanghai",double(lat),double(lon));
                 netc_req_t req{};req.url=url;req.timeout_ms=12000;req.body=body;req.body_cap=16384;
                 if(n>0 && size_t(n)<sizeof(url) && netc_start(&req)) {
@@ -496,7 +506,7 @@ void tick(ui_ctx_t *ctx) {
             board_battery_status_t battery{};
             if(board_battery_read_cached(&battery)==ESP_OK)model->battery=battery.percent;
         }
-        if(ctx->current_page==OS_PAGE_WEATHER_CLOCK)ctx->needs_redraw=true;
+        if(ctx && (ctx->current_page==OS_PAGE_WEATHER_CLOCK||ctx->current_page==OS_PAGE_WEATHER_TODO))ctx->needs_redraw=true;
     }
 }
 void enter(ui_ctx_t *ctx) {
@@ -506,7 +516,7 @@ void enter(ui_ctx_t *ctx) {
         void *p=heap_caps_malloc(sizeof(Model),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
         if(!p){os_dialog_toast(ctx,"PSRAM 不足");return;}
         model=new(p)Model{};
-        model->page=Page(svc_cfg_get_u8(ConfigNamespace,"page",0)%int(Page::Count));
+        model->page=Page(svc_cfg_get_u8(ConfigNamespace,"page",int(Page::Schedule))%int(Page::Count));
     }
     load_sound_settings();
     if(!location_valid)load_config();
@@ -560,6 +570,72 @@ void action(ui_ctx_t *ctx,os_action_t a) {
 const os_module_t module={
     .name="weather_clock",.page_id=OS_PAGE_WEATHER_CLOCK,
     .on_enter=enter,.on_exit=leave,.render=draw,.action=action,.touch=nullptr,
+    .poll=nullptr,.modal=false,.fullscreen=true,.swipe_back_disabled=false,
+    .no_bottom_shield=false,.exit_confirm=true,.keep_on_idle=true,.defer_exit=false
+};
+
+/* ==================== 独立应用「天气-待办」 ====================
+ * 复用天气时钟的数据模型/天气拉取线程，只渲染日程页（天气 + 今天要做 + 周历），
+ * 多了待办分页：每页 5 条，左/上=上一页，右/下=下一页（循环），确认键开菜单。 */
+int todo_page_count() {
+    if(!model) return 1;
+    int total=todo_store_count()+memo_store_count();
+    int pages=(total+4)/5;
+    return pages<1?1:pages;
+}
+void enter_todo(ui_ctx_t *ctx) {
+    todo_page_index.store(0);
+    enter(ctx);
+}
+void draw_todo(ui_ctx_t *ctx) {
+    if(!model)return;
+    if(!render_model) {
+        void *p=heap_caps_malloc(sizeof(Model),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+        if(p)render_model=new(p)Model{};
+    }
+    if(render_model) {
+        {Guard lock;std::memcpy(render_model,model,sizeof(Model));}
+        render_model->page=Page::Schedule;
+        render_model->todo_standalone=true;
+        render_model->todo_page=todo_page_index.load();
+        render({ctx->lcd,pixel,glyph},*render_model);
+        power_status_draw(power_status_get(),240,16,pixel,ctx->lcd);
+    }
+}
+void open_todo_menu(ui_ctx_t *ctx);
+void todo_menu_selected(ui_ctx_t *ctx,int result,void *) {
+    if(result==0){os_dialog_mark_handled(ctx);time_sync_start(ctx);}
+    else if(result==1)open_weather_sync(ctx);
+    else if(result==2) {
+        static const char *items[]={"北京","上海","广州","深圳","杭州","成都","武汉","西安","南京","苏州","重庆","厦门","从存储卡读取城市"};
+        os_dialog_list(ctx,"天气城市",items,13,0,[](ui_ctx_t *,int i,void *){if(i>=0)location_request=i==12?100:i;},nullptr);
+    }
+}
+void open_todo_menu(ui_ctx_t *ctx) {
+    const char *items[]={"同步时间","同步天气","天气城市"};
+    os_dialog_list(ctx,"天气-待办",items,3,0,todo_menu_selected,nullptr);
+}
+void action_todo(ui_ctx_t *ctx,os_action_t a) {
+    if(!model)return;
+    if(a==OS_ACTION_LEFT || a==OS_ACTION_UP || a==OS_ACTION_RIGHT || a==OS_ACTION_DOWN) {
+        int pages=todo_page_count();
+        int cur=todo_page_index.load();
+        if(pages<=1) cur=0;
+        else {
+            int dir=(a==OS_ACTION_RIGHT || a==OS_ACTION_DOWN)?1:-1;
+            cur+=dir;
+            if(cur<0)cur=pages-1;
+            if(cur>=pages)cur=0;
+        }
+        todo_page_index.store(cur);
+        ctx->needs_redraw=true;
+    } else if(a==OS_ACTION_CONFIRM || a==OS_ACTION_LONG_PRESS) {
+        open_todo_menu(ctx);
+    }
+}
+const os_module_t todo_module={
+    .name="weather_todo",.page_id=OS_PAGE_WEATHER_TODO,
+    .on_enter=enter_todo,.on_exit=leave,.render=draw_todo,.action=action_todo,.touch=nullptr,
     .poll=nullptr,.modal=false,.fullscreen=true,.swipe_back_disabled=false,
     .no_bottom_shield=false,.exit_confirm=true,.keep_on_idle=true,.defer_exit=false
 };
@@ -716,6 +792,18 @@ extern "C" bool weather_clock_set_city_mcp(const char *city, char *reply, size_t
         "城市名称无效或天气服务尚未准备好");
     return queued;
 }
+extern "C" void weather_clock_flush_mcp_city(void);
+extern "C" bool weather_clock_web_set_city(const char *city) {
+    /* 2026-12-17: 网页 /wifi/ 设置天气城市。天气时钟没打开过也要能用：先确保模型在。 */
+    if(!city || !city[0]) return false;
+    if(!model && !ensure_model()) return false;
+    bool ok = weather_clock_set_city_mcp(city, nullptr, 0);
+    if(ok) {
+        /* 内置城市：立即落地，不等天气线程被唤醒；否则天气页没打开时请求一直挂着、NVS 存不上 */
+        weather_clock_flush_mcp_city();
+    }
+    return ok;
+}
 extern "C" void weather_clock_flush_mcp_city(void) {
     int req=location_request.exchange(-1,std::memory_order_acq_rel);
     if(req>=0 && req<int(sizeof(Cities)/sizeof(Cities[0]))) {
@@ -749,7 +837,7 @@ extern "C" void weather_clock_background_tick(void) {
 }
 extern "C" void os_page_weather_clock_register(void) {
     load_sound_settings();
-    os_register(&module);os_register_service(&service);
+    os_register(&module);os_register(&todo_module);os_register_service(&service);
     void *p=heap_caps_malloc(sizeof(Model),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(p)ss_model=new(p)Model{};
     wp_register_module(&weather_wp);

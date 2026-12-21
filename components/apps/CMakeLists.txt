@@ -6,6 +6,20 @@
 #
 # 分层铁律: apps 只依赖 os 内核契约与 ui_common; 绝不反向被 os 依赖.
 # 新增应用页: ①此处 SRCS 加一行 ②apps_registry.c 加一行 register ③应用表加一条.
+# 网页页面源码 .html 在配置阶段自动压成 .html.gz（固件里按 gzip 嵌入；不把二进制提交进仓库）
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+function(pack_web_gz html_rel gz_rel)
+  set(_h "${CMAKE_CURRENT_LIST_DIR}/${html_rel}")
+  set(_g "${CMAKE_CURRENT_LIST_DIR}/${gz_rel}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_h}")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import gzip,sys; data=open(sys.argv[1],'rb').read(); out=gzip.GzipFile(sys.argv[2],'wb',compresslevel=9,mtime=0); out.write(data); out.close()" "${_h}" "${_g}" RESULT_VARIABLE _rc)
+  if(NOT _rc EQUAL 0)
+    message(FATAL_ERROR "生成 ${gz_rel} 失败")
+  endif()
+endfunction()
+pack_web_gz("memo_web/memo_web.html" "memo_web/memo_web.html.gz")
+pack_web_gz("wifi_web/wifi_web.html" "wifi_web/wifi_web.html.gz")
+
 idf_component_register(
     LDFRAGMENTS "linker.lf"   # ⚠ 关键: linker.lf 不会自动发现, 不在此登记则「静默失效」
     SRCS
@@ -66,6 +80,9 @@ idf_component_register(
         "pages/alarm_memo_store.c"
         "pages/page_alarm.c"
         "pages/page_memo.c"
+        "memo_web/memo_web.c"   # 手机网页写备忘录：备忘录页面进入时启动 /memo/
+        "todo_web/todo_web.c"   # moink /api/todo 兼容层：APK 日历同步落点
+        "wifi_web/wifi_web.c"   # 网络设置页 /wifi/：选热点或路由器模式、连 Wi-Fi
         "pages/page_pomodoro.c"
         "pages/page_weather_clock.cpp"
         "pages/home_desktop.cpp"
@@ -82,8 +99,10 @@ idf_component_register(
         "pages/page_storage.c"
         "pages/page_wallpaper.c"
         "pages/page_wifiprobe.c"
-    INCLUDE_DIRS "include" "pages" "lua_bridge"
+    INCLUDE_DIRS "include" "pages" "lua_bridge" "memo_web" "todo_web" "wifi_web"
     EMBED_FILES
+        "memo_web/memo_web.html.gz"
+        "wifi_web/wifi_web.html.gz"
         "pages/weather_clock/sounds/hourly_chime.wav"
         "pages/weather_clock/sounds/chime_1.wav"
         "pages/weather_clock/sounds/chime_2.wav"

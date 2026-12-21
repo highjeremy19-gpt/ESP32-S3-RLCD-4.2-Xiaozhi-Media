@@ -1227,8 +1227,16 @@ void wifi_manager_autostart(void) {
         ESP_LOGI(TAG, "开机: 用户已关闭 WiFi, 不启用 (省 ~69KB 内部 RAM)");
         return;
     }
-    if (want < 0 && s_ssid[0] == '\0') {
-        ESP_LOGI(TAG, "开机: 未配置网络, 不初始化 WiFi (省 ~69KB 内部 RAM)");
+    if (want < 0 && s_ssid[0] == '\0' && !wifi_manager_ap_mode()) {
+        /* 2026-12-17: 刷完固件首次开机（没配过网络、也没选过模式）默认开热点，
+         * 手机连 BBK-WIFI-handle 即可用网页配网（参考 MoInk 的"上电即热点"）。 */
+        if (!s_inited) wifi_manager_init();
+        if (!s_inited) return;
+        if (!wifi_manager_enable()) { ESP_LOGW(TAG, "开机: 射频启动失败, 无法开配网热点"); return; }
+        esp_err_t e = wifi_manager_ap_start(WIFI_SETUP_AP_SSID, NULL,
+                                           WIFI_SETUP_AP_CHANNEL, WIFI_SETUP_AP_MAX_CONN, true);
+        ESP_LOGI(TAG, "开机: 未配置网络, 已开配网热点 %s (%s), 手机连上后打开 http://8.8.8.8/",
+                 WIFI_SETUP_AP_SSID, esp_err_to_name(e));
         return;
     }
     if (!s_inited) wifi_manager_init();
@@ -1236,6 +1244,37 @@ void wifi_manager_autostart(void) {
     if (!wifi_manager_enable()) { ESP_LOGW(TAG, "开机自动联网: 射频启动失败"); return; }
     if (s_ssid[0]) ESP_LOGI(TAG, "开机自动联网: 已发起连接 %s", s_ssid);
     else          ESP_LOGI(TAG, "开机: 已开启 WiFi (无保存凭据, 仅射频就绪)");
+    if (wifi_manager_ap_mode()) {
+        (void)wifi_manager_ap_start(WIFI_SETUP_AP_SSID, NULL,
+                                   WIFI_SETUP_AP_CHANNEL, WIFI_SETUP_AP_MAX_CONN, true);
+        ESP_LOGI(TAG, "开机: 热点(AP)模式, 热点 %s 已开", WIFI_SETUP_AP_SSID);
+    }
+}
+
+/* ================= 网络模式（2026-12-17, 网页 /wifi/ 切换） =================
+ * "热点(AP)模式" = 设备自带热点 BBK-WIFI-handle 常开, 手机连上即可用网页配置;
+ * "路由器(STA)模式" = 只连路由器, 不开热点. 模式存 NVS wifi_ap/mode, 重启后按它来.
+ * 默认(没存过): 没配过网络 => AP, 配过 => STA. */
+#define WIFI_AP_MODE_NS   "wifi_ap"
+#define WIFI_AP_MODE_KEY  "mode"
+bool wifi_manager_ap_mode(void) {
+    nvs_handle_t h;
+    int32_t v = 0;
+    bool has = false;
+    if (svc_nvs_open(WIFI_AP_MODE_NS, NVS_READONLY, &h) == ESP_OK) {
+        has = (svc_nvs_get_i32(h, WIFI_AP_MODE_KEY, &v) == ESP_OK);
+        svc_nvs_close(h);
+    }
+    if (!has) return !wifi_manager_has_saved();
+    return v == 1;
+}
+void wifi_manager_set_ap_mode(bool on) {
+    nvs_handle_t h;
+    if (svc_nvs_open(WIFI_AP_MODE_NS, NVS_READWRITE, &h) == ESP_OK) {
+        svc_nvs_set_i32(h, WIFI_AP_MODE_KEY, on ? 1 : 0);
+        svc_nvs_commit(h);
+        svc_nvs_close(h);
+    }
 }
 
 

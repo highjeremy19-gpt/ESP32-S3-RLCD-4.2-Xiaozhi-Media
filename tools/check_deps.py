@@ -73,6 +73,8 @@ ALLOW_INVERSIONS = {
     ("input", "tone_player"),
     ("input", "vibrator"),
     ("input", "web_gamepad"),
+    # web_gamepad 取墨水屏帧缓冲做网页实时预览: services→engines/board_shim 倒置, 登记技术债.
+    ("web_gamepad", "board_shim"),
     # 引擎直接依赖底层硬件/输入 (应统一走 engine_api facade, P2 待做).
     ("gam4980", "web_gamepad"), ("gam4980", "virtual_keys"), ("gam4980", "input"),
     ("gam4980", "bt_ctl"), ("gam4980", "cheater"), ("gam4980", "fatfs"), ("gam4980", "fonts"),

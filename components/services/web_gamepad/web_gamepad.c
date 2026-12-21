@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "board_battery.h"
+#include "board_rlcd.h"   /* board_shim_get_lcd: 取墨水屏帧缓冲做实时预览 */
 #include "esp_check.h"
 #include "esp_http_server.h"   /* 只是 httpd_req_t/httpd_uri_t 类型（handler 签名） */
 #include "esp_log.h"
@@ -138,6 +139,8 @@ static const char s_index_html[] =
     ".stage.rot .hint b,.stage.land .hint b{display:block;text-align:center;margin-bottom:4px;font-size:13px}"
     ".stage.rot .hint .h-port,.stage.land .hint .h-port{display:none}"
     ".stage.rot .hint .h-land,.stage.land .hint .h-land{display:block}"
+    ".preview{position:absolute;left:50%;top:150px;transform:translateX(-50%);width:min(62vw,248px);background:#fff;border:1.5px solid #cbd5e1;border-radius:10px;padding:6px;display:none;z-index:4;box-shadow:0 3px 10px rgba(15,23,42,.12)}"
+    ".preview canvas{width:100%;display:block;border-radius:6px;background:#fff;image-rendering:pixelated}"
     ".wbg{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:20;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px}"
     ".wbg,.wbg *{touch-action:pan-y;-webkit-user-select:text;user-select:text}"
     ".wcard{width:100%;max-width:400px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:14px;padding:14px;color:#1f2937;box-shadow:0 10px 28px rgba(15,23,42,.18)}"
@@ -178,6 +181,7 @@ static const char s_index_html[] =
     "</div>"
     "<div class='tb-grp r'>"
     "<div class='pill on' id='sndBtn'>\xe9\x9f\xb3\xe6\x95\x88</div>"
+    "<div class='pill' id='frameBtn'>\xe5\xae\x9e\xe6\x97\xb6\xe7\x94\xbb\xe9\x9d\xa2</div>"
     "<div class='pill' id='toggle'>\xe6\x91\x87\xe6\x9d\x86</div>"
     "<div class='pill' id='rotBtn'>\xe6\xa8\xaa\xe5\xb1\x8f</div>"
     "<div class='pill' id='wifiBtn'>\xe9\x85\x8d\xe7\xbd\x91</div>"
@@ -185,6 +189,7 @@ static const char s_index_html[] =
     "<div class='hint'><b>按键说明</b>"
     "<div class='h-port'>A:确认 · B:返回 · SEL:回桌面 · STA:确认</div>"
     "<div class='h-land'>方向:移动/选单<br>A:确认/游戏A<br>B:返回/游戏B<br>SEL:回主桌面<br>STA:确认/开始</div></div>"
+    "<div class='preview' id='preview'><canvas id='screen' width='400' height='300'></canvas></div>"
     "<div class='dpad' id='dpad'>"
     "<div class='empty'></div><div class='btn' data-b='6'>&#9650;</div><div class='empty'></div>"
     "<div class='btn' data-b='5'>&#9664;</div><div class='empty'></div><div class='btn' data-b='4'>&#9654;</div>"
@@ -232,6 +237,14 @@ static const char s_index_html[] =
     "function applySnd(){sndBtn.classList.toggle('on',sndOn);sndBtn.textContent=sndOn?'\xe9\x9f\xb3\xe6\x95\x88':'\xe9\x9d\x99\xe9\x9f\xb3';}"
     "try{let v=localStorage.getItem('wg_snd');if(v!==null)sndOn=(v==='1');}catch(e){}applySnd();"
     "sndBtn.addEventListener('pointerdown',e=>{e.preventDefault();vib();sndOn=!sndOn;try{localStorage.setItem('wg_snd',sndOn?'1':'0');}catch(err){}applySnd();if(sndOn)clickSnd(1);});"
+    "let frameOn=false,frameTm=null;"
+    "const frameBtn=document.getElementById('frameBtn'),preview=document.getElementById('preview'),screenCvs=document.getElementById('screen'),hintEl=document.querySelector('.hint');"
+    "let frameCtx=null,frameImg=null;"
+    "function drawFrame(buf){if(!frameCtx){frameCtx=screenCvs.getContext('2d');frameImg=frameCtx.createImageData(400,300);}const d=frameImg.data,W=400,H=300,S=75;for(let y=0;y<H;y++){const invY=H-1-y,ry=invY&3,iy=invY>>2;for(let x=0;x<W;x++){const idx=(x>>1)*S+iy,bit=7-((ry<<1)|(x&1)),w=((buf[idx]>>bit)&1)===1,o=(y*W+x)*4;d[o]=w?255:0;d[o+1]=w?255:0;d[o+2]=w?255:0;d[o+3]=255;}}frameCtx.putImageData(frameImg,0,0);}"
+    "async function pollFrame(){if(!frameOn)return;try{const r=await fetch('frame',{cache:'no-store'});if(r.ok)drawFrame(new Uint8Array(await r.arrayBuffer()));}catch(e){}if(frameOn)frameTm=setTimeout(pollFrame,2000);}"
+    "function setFrame(on){frameOn=on;preview.style.display=on?'block':'none';hintEl.style.display=on?'none':'';frameBtn.classList.toggle('on',on);frameBtn.textContent=on?'\xe7\x94\xbb\xe9\x9d\xa2\xe5\xbc\x80':'\xe5\xae\x9e\xe6\x97\xb6\xe7\x94\xbb\xe9\x9d\xa2';try{localStorage.setItem('wg_frame',on?'1':'0');}catch(e){}if(on){if(!frameTm)pollFrame();}else{if(frameTm){clearTimeout(frameTm);frameTm=null;}}}"
+    "frameBtn.addEventListener('pointerdown',e=>{e.preventDefault();vib();setFrame(!frameOn);});"
+    "try{if(localStorage.getItem('wg_frame')==='1')setFrame(true);}catch(e){}"
     "function setConnUI(cls,txt){connBtn.className='pill '+cls;connBtn.textContent=txt;}"
     "function stopHB(){if(hbTm){clearInterval(hbTm);hbTm=null;}if(rcTm){clearTimeout(rcTm);rcTm=null;}}"
     "function wsSendState(s){if(ws&&ws.readyState===1){try{ws.send(new Uint8Array([s]));return true;}catch(e){}}return false;}"
@@ -396,6 +409,21 @@ static esp_err_t web_gamepad_battery_handler(httpd_req_t *req)
     return httpd_resp_send(req, response, HTTPD_RESP_USE_STRLEN);
 }
 
+/* 实时画面预览: 把墨水屏 1bpp 帧缓冲原样送出 (400x300, 2列x4行/字节),
+ * 由网页 JS 解成 canvas。仅在网页打开预览时轮询, 默认不请求、不占带宽。 */
+#define WG_FB_BYTES ((ST7305_WIDTH / 4) * (ST7305_HEIGHT / 2))
+static esp_err_t web_gamepad_frame_handler(httpd_req_t *req)
+{
+    wifi_manager_note_net_activity();
+    st7305_handle_t *lcd = board_shim_get_lcd();
+    if (!lcd || !lcd->fb) {
+        return web_core_send_err(req, "503 Service Unavailable", "no display framebuffer");
+    }
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, (const char *)lcd->fb, WG_FB_BYTES);
+}
+
 static esp_err_t web_gamepad_wifi_status_handler(httpd_req_t *req)
 {
     char ssid[36] = "", ip[24] = "";
@@ -510,6 +538,7 @@ static const httpd_uri_t s_pad_uris[] = {
 #endif
     { .uri = "/joypad",       .method = HTTP_POST, .handler = web_gamepad_joypad_handler,       .user_ctx = NULL },
     { .uri = "/battery",      .method = HTTP_GET,  .handler = web_gamepad_battery_handler,      .user_ctx = NULL },
+    { .uri = "/frame",        .method = HTTP_GET,  .handler = web_gamepad_frame_handler,        .user_ctx = NULL },
     { .uri = "/wifi_status",  .method = HTTP_GET,  .handler = web_gamepad_wifi_status_handler,  .user_ctx = NULL },
     { .uri = "/wifi_scan",    .method = HTTP_GET,  .handler = web_gamepad_wifi_scan_handler,    .user_ctx = NULL },
     { .uri = "/wifi_connect", .method = HTTP_POST, .handler = web_gamepad_wifi_connect_handler, .user_ctx = NULL },
@@ -565,11 +594,7 @@ esp_err_t web_gamepad_start(void)
 
     /* ① 局域网模式：复用 wifi_manager 已连接的 STA，不碰射频 */
     const int mode = web_gamepad_svc_mode();
-    if (mode == 1) {
-        if (!wifi_manager_is_connected()) {
-            ESP_LOGD(TAG, "局域网模式需要设备先连接 WiFi (STA)");
-            return ESP_ERR_INVALID_STATE;
-        }
+    if (mode == 1 && wifi_manager_is_connected()) {
         char ip[20] = "-";
         wifi_manager_get_ip(ip, sizeof(ip));
         ESP_RETURN_ON_ERROR(board_battery_init(), TAG, "init battery monitor failed");
@@ -581,6 +606,9 @@ esp_err_t web_gamepad_start(void)
         ESP_LOGI(TAG, "网页手柄[局域网模式] http://%s/pad/ (同网设备访问)", ip);
         return ESP_OK;
     }
+    if (mode == 1) {
+        ESP_LOGI(TAG, "STA 未连接: 网页手柄回退 AP 直连模式");
+    }
 
     /* ② AP 直连：热点交给 wifi_manager（内部 APSTA，不会踢掉已连接的 STA） */
     ESP_RETURN_ON_ERROR(wifi_manager_ap_start(WEB_GAMEPAD_AP_SSID, WEB_GAMEPAD_AP_PASSWORD,
@@ -589,9 +617,9 @@ esp_err_t web_gamepad_start(void)
     ESP_RETURN_ON_ERROR(board_battery_init(), TAG, "init battery monitor failed");
 
     esp_err_t e = web_core_start(0);            /* 0 = 默认端口 80 */
-    if (e != ESP_OK) { wifi_manager_ap_stop(); return e; }
+    if (e != ESP_OK) { return e; }
     e = web_core_register(&s_pad_app);
-    if (e != ESP_OK) { web_core_stop(); wifi_manager_ap_stop(); return e; }
+    if (e != ESP_OK) { web_core_stop(); return e; }
 
     s_joypad_state = 0xFF;
     client_activity(0);

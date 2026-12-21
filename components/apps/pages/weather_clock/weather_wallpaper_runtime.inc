@@ -26,6 +26,7 @@ bool start_weather_request(uint32_t tick_ms,unsigned generation) {
         "https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f"
         "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m"
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"
+        "&hourly=relative_humidity_2m"
         "&forecast_days=7&timezone=Asia%%2FShanghai",double(lat),double(lon));
     netc_req_t req{};req.url=url;req.timeout_ms=12000;req.body=body;req.body_cap=16384;
     if(n>0 && size_t(n)<sizeof(url) && netc_start(&req)) {

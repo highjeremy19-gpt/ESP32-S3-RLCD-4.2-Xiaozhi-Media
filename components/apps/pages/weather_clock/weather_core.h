@@ -5,7 +5,7 @@
 #include <ctime>
 
 namespace weather_clock {
-enum class Page { Weather, Gallery, Dashboard, Indoor, Calendar, History, Aggregate, Count };
+enum class Page { Weather, Gallery, Dashboard, Indoor, Calendar, History, Aggregate, Schedule, Count };
 Page next_page(Page page, int delta);
 const char *page_name(Page page);
 struct Day {
@@ -13,6 +13,7 @@ struct Day {
     int code{};
     float high{}, low{};
     char sunrise[6]{}, sunset[6]{};
+    float humidity{-1};   /* -1 = 无可用湿度(日预报不含湿度, 取当日正午小时湿度) */
 };
 struct Weather {
     bool valid{};
@@ -45,5 +46,7 @@ struct Model {
     float temperature{}, humidity{};
     int64_t weather_at{}, now{};
     int month_offset{};
+    int todo_page{};          /* 天气-待办：待办列表当前页（每页 5 条）；日程页忽略 */
+    bool todo_standalone{};   /* true = 由独立应用「天气-待办」渲染（显示页码/翻页提示） */
 };
 }

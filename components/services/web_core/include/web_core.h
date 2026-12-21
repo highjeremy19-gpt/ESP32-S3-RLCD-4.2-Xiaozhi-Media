@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 #define WEB_CORE_MAX_APPS       8     /* 同时在线的网页应用数 */
-#define WEB_CORE_MAX_URIS       12    /* 单个应用最多注册的 URI 数 */
+#define WEB_CORE_MAX_URIS       16    /* 单个应用最多注册的 URI 数 */
 #define WEB_CORE_URI_MAX        72    /* 拼接后的完整 URI 上限 */
 #define WEB_CORE_TOKEN_LEN      16    /* token 字符数（hex） */
 #define WEB_CORE_TOKEN_TTL_SEC  (30 * 60)   /* 与收藏夹现有 30 分钟一致 */

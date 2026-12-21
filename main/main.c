@@ -54,6 +54,7 @@ void settings_font_apply(void);   /* 字体族(宋/黑)开机恢复, 见 page_se
 #include "usb_net.h"       /* usb_net_is_active / usb_net_start */
 #include "espsdr.h"        /* espsdr_reclaim_boot: 频谱仪禁用则回收 64KB 采集区 */
 #include "remcon.h"        /* 串口远程控制台 (远程自动化测试/排障) */
+#include "os_remote.h"    /* 网页远程事件队列: 主循环串行派发 */
 #include "min_boot.h"      /* 最小系统诊断 (只 LCD+触摸, NVS 开关) */
 #include "web_files.h"     /* ★ 2026-11-24: 开机自动恢复「网络访问存储」 */
 #include "tone_player.h"   /* V1.0.68: 方波直驱音调播放器 (开机音/按键音) */
@@ -513,6 +514,10 @@ static void os_shell_loop(ui_ctx_t *ctx) {
             extern void xiaozhi_screensaver_tick(ui_ctx_t *ctx);
             xiaozhi_screensaver_tick(ctx);
             if (!os_screensaver_active()) continue;
+            /* 网页远程按键 / 打开应用: 屏保态也要消费队列, 否则事件积压到退出壁纸后才执行,
+             *   表现为"屏保下网页按键、开应用都没反应"。dispatch 内部会先 reset 退屏保。 */
+            os_remote_dispatch(ctx);
+            if (!os_screensaver_active()) continue;
             /* ★ 2026-11-22 睿频: 屏保分支也必须跑 tick —— 否则进屏保前最后一次输入
              *   留下的升频锁**永不释放**, 屏保反而被钉在 240MHz。
              *   屏保没人操作, 本就该回落 80MHz。 */
@@ -680,6 +685,7 @@ static void os_shell_loop(ui_ctx_t *ctx) {
         /* 管家: 内存/生命周期/电源/健康 (低频节流, 内部裁剪) */
         os_mgr_poll(ctx, now_ms, last_input_ms, os_modal_active(ctx));
         remcon_tick(ctx);   /* 串口远程控制台: 派发 page/key/tap 到 os 内核 */
+        os_remote_dispatch(ctx);   /* 网页远程按键/开应用: 同一队列串行派发 */
         /* 唤醒窗口内每帧强制重绘(即使 UI 自认为没变化) */
         if (wake_force_ms && (uint32_t)(now_ms - wake_force_ms) < 1000u)
             ctx->needs_redraw = true;
@@ -1142,6 +1148,19 @@ static void wifi_boot_task(void *arg) {
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(800));
     wifi_manager_autostart();
+    /* 2026-12-17: 射频开了就常驻网络设置页 /wifi/（首次开机默认开热点，手机连上即可配网） */
+    if (wifi_manager_is_enabled()) {
+        extern esp_err_t wifi_web_start(void);
+        if (wifi_web_start() != ESP_OK) ESP_LOGW("main", "网络设置页启动失败 (下次重启再试)");
+        extern esp_err_t memo_web_start(void);   /* 手机写备忘录：常驻，不要求设备打开备忘录页面 */
+        (void)memo_web_start();
+        extern esp_err_t todo_web_start(void);   /* moink /api/todo 兼容层：APK 日历同步 */
+        (void)todo_web_start();
+        /* 2026-12-17: 网页手柄默认启用（不用进设备手柄页手动开）。
+         * 局域网模式要等 STA 连上；此刻没连上会返回 INVALID_STATE，由 wifi_web 状态接口补重试。 */
+        extern esp_err_t web_gamepad_start(void);
+        (void)web_gamepad_start();
+    }
     vTaskDelete(NULL);
 }
 void wifi_boot_deferred_task(void *arg) { wifi_boot_task(arg); }

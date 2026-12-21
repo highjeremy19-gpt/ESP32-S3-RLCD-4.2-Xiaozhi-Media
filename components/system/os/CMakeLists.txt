@@ -9,6 +9,7 @@
 idf_component_register(
     LDFRAGMENTS "linker.lf"
  SRCS "kernel/os_core.c"
+ "kernel/os_remote.c"   # 跨任务远程事件队列（网页按键/开应用）
  "kernel/os_version.c"   # ★ 版本管理: 固件版本/构建信息唯一来源
  "kernel/os_services.c"
  "kernel/os_housekeeper.c"

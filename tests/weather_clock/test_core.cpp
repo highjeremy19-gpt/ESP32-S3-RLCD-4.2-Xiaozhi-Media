@@ -11,8 +11,9 @@
 
 int main(int argc,char **argv) {
     using namespace weather_clock;
-    assert(next_page(Page::Weather, -1) == Page::Aggregate);
-    assert(next_page(Page::Aggregate, 1) == Page::Weather);
+    assert(next_page(Page::Weather, -1) == Page::Schedule);
+    assert(next_page(Page::Schedule, 1) == Page::Weather);
+    assert(next_page(Page::Aggregate, 1) == Page::Schedule);
     History h{};
     h.record(1800000000, 25, 45);
     h.record(1800000005, 26, 44);

@@ -21,15 +21,17 @@
  * id 全局唯一; cat = 应用管家子分类, NULL=不归类.
  * cat = 应用管家/商店 子分类: "游戏"/"程序"/"网络"/"运维"/"手册"/"学习", NULL=不归类. */
 static const os_app_t s_builtin_apps[] = {
-    { .id="radio", .label="网络电台", .icon_idx=ICON_MP3, .page=OS_PAGE_RADIO, .hidden=false, .cat="网络" },
     { .id="weather_clock", .label="天气时钟", .icon_idx=ICON_WEATHER_CLOCK, .page=OS_PAGE_WEATHER_CLOCK, .hidden=false, .cat="程序" },
+    { .id="weather_todo", .label="天气-待办", .icon_idx=ICON_MEMO, .page=OS_PAGE_WEATHER_TODO, .hidden=false, .cat="程序" },
+    { .id="radio", .label="网络电台", .icon_idx=ICON_MP3, .page=OS_PAGE_RADIO, .hidden=false, .cat="网络" },
     { .id="book",    .label="\xe9\x98\x85\xe8\xaf\xbb\xe5\x99\xa8",             .icon_idx=ICON_BOOK,  .page=OS_PAGE_BOOK,        .cat="\xe5\xad\xa6\xe4\xb9\xa0" }, /* 阅读器 学习 */
     { .id="mp3",     .label="\xe9\x9f\xb3\xe4\xb9\x90",             .icon_idx=ICON_MP3,  .page=OS_PAGE_MP3_PLAYER,  .cat="\xe7\xa8\x8b\xe5\xba\x8f" }, /* 音乐 程序 */
     { .id="gamepad", .label="\xe6\x89\x8b\xe6\x9f\x84",             .icon_idx=ICON_GAMEPAD,  .page=OS_PAGE_GAMEPAD,     .cat="\xe7\xb3\xbb\xe7\xbb\x9f" }, /* 手柄 系统 */
     { .id="games", .label="游戏", .icon_idx=ICON_GAMES, .page=OS_PAGE_GAMES, .hidden=false, .cat="游戏" },
     { .id="settings",.label="\xe8\xae\xbe\xe7\xbd\xae",             .icon_idx=ICON_SETTINGS,  .page=OS_PAGE_SETTINGS,    .cat="\xe7\xb3\xbb\xe7\xbb\x9f" }, /* 设置 系统 */
     { .id="alarm", .label="闹钟", .icon_idx=ICON_ALARM, .page=OS_PAGE_ALARM, .hidden=false, .cat="程序" },
-    { .id="memo",  .label="备忘录", .icon_idx=ICON_MEMO, .page=OS_PAGE_MEMO, .hidden=true, .reveal=true, .cat="程序" },
+    { .id="memo",  .label="备忘录", .icon_idx=ICON_MEMO, .page=OS_PAGE_MEMO, .hidden=false, .cat="程序" }, /* 2026-12-17: 默认显示, 手机网页写备忘录要从这里进 */
+    { .id="xiaozhi", .label="小智助手", .icon_idx=ICON_XIAOZHI, .page=OS_PAGE_MAIN, .hidden=false, .cat="程序" }, /* 独立入口: 进桌面并唤起语音监听 (web 端经 REM_VOICE) */
     { .id="storage", .label="\xe5\xad\x98\xe5\x82\xa8",             .icon_idx=ICON_STORAGE,  .page=OS_PAGE_STORAGE,     .hidden=true, .cat="\xe7\xa8\x8b\xe5\xba\x8f" }, /* 存储 程序 (已由闹钟替换首页位) */
     /* User-requested first-level launcher entry; no App Center setup needed. */
     { .id="bbk",     .label="\xe6\xad\xa5\xe6\xad\xa5\xe9\xab\x98", .icon_idx=ICON_BBK, .page=OS_PAGE_SELECT_GAME, .hidden=true, .cat="\xe5\xad\xa6\xe4\xb9\xa0" }, /* 步步高：从游戏收纳进入 */

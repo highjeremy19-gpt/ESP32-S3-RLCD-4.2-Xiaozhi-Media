@@ -9,5 +9,6 @@ idf_component_register(
         web_core
         wifi_manager
         board_battery
+        board_shim
         nvs_flash svc_nvs
 )

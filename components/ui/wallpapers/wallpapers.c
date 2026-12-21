@@ -308,17 +308,17 @@ static void wp_ss_prime(void)
      *   · 关机时间档位见 k_shut_mins[] (0/1/3/5/10/20/30/1h/2h/3h/6h/12h),
      *     老值按 wp_shut_mins_norm() 就地折算, 不回写 NVS。
      *   ⚠ 默认值必须与设置页的 sleep_min_get()/shutgrp_min_get() 完全一致, 否则又是假设置 bug。 */
-    s_ss_run_ms   = (uint32_t)3 * 60000UL;   /* 关机时间: 屏保播满 3 分钟 → 自动关机 */
+    s_ss_run_ms   = UINT32_MAX;   /* 关机时间: 屏保播满 3 分钟 → 自动关机 */
     s_ss_delay_cfg_ms = WP_ECO_SS_DELAY_MS;  /* 壁纸时间: 默认 1 分钟进屏保 */
     s_touch_wake  = 0;                        /* 默认触摸不唤醒 */
-    s_eco_on      = 1;                        /* 省电模式: 默认开 */
+    s_eco_on      = 0;                        /* 省电模式: 默认关 */
     nvs_handle_t h;
     if (svc_nvs_open("os_wp", NVS_READONLY, &h) == ESP_OK) {
         int32_t t = 0;
         /* ★ 2026-10-24 linit: 「休眠时间」取消, 统一成 **关机时间**(os_wp/wp_shut)。
          *   旧档位 wp_run 只作迁移兜底读一次, 以后不再写。 */
         if (svc_nvs_get_i32(h, "wp_shut", &t) != ESP_OK &&
-            svc_nvs_get_i32(h, "wp_run",  &t) != ESP_OK) t = 3;
+            svc_nvs_get_i32(h, "wp_run",  &t) != ESP_OK) t = 0;
         int mins = wp_shut_mins_norm((int)t);
         s_ss_run_ms = (mins <= 0) ? UINT32_MAX : ((uint32_t)mins * 60000UL);
         /* ★ 2026-11-24: 壁纸时间(无操作多久进屏保)恢复由 NVS 决定; 0/负 = 不自动进入。 */
@@ -332,7 +332,7 @@ static void wp_ss_prime(void)
     {   /* 省电模式开关: 与设置页共用 "os_settings"/"eco" (u8, 1=开) */
         nvs_handle_t he;
         if (svc_nvs_open(WP_ECO_NS, NVS_READONLY, &he) == ESP_OK) {
-            uint8_t ev = 1;
+            uint8_t ev = 0;
             if (svc_nvs_get_u8(he, "eco", &ev) == ESP_OK) s_eco_on = (ev != 0) ? 1 : 0;
             svc_nvs_close(he);
         }
@@ -601,7 +601,7 @@ bool wp_eco_enabled(void)
      *   wp_ss_delay_ms), 读 NVS 会触发 spi_flash 禁缓存断言 → panic 重启循环。
      *   缓存由 wp_ss_prime() 在内部 RAM 栈上下文预载(supervisor_start / reload)。
      *   万一还没载入(-1), 按出厂默认"开"回答 —— 语义与默认值一致, 且绝不碰 flash。 */
-    if (s_eco_on < 0) return true;
+    if (s_eco_on < 0) return false;
     return s_eco_on != 0;
 }
 void wp_eco_set_enabled(bool on)

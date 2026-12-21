@@ -20,3 +20,4 @@ __pycache__/
 .DS_Store
 Thumbs.db
 components/apps/pages/store_index_builtin.h
+components/apps/*/*.html.gz

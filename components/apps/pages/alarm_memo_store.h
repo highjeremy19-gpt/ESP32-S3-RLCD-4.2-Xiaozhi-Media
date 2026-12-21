@@ -14,6 +14,9 @@ extern "C" {
 #define ALARM_LABEL_MAX  32
 #define MEMO_MAX_COUNT   24
 #define MEMO_TEXT_MAX    128
+/* moink /api/todo 兼容层：4 条快照，单条 48 字节（与 C3 固件契约对齐） */
+#define TODO_MAX_COUNT   4
+#define TODO_TEXT_MAX    48
 
 typedef enum {
     ALARM_REPEAT_ONCE = 0,
@@ -40,6 +43,11 @@ typedef struct {
     char     date[8];  /* "MM-DD" */
     char     text[MEMO_TEXT_MAX];
 } memo_item_t;
+
+typedef struct {
+    uint8_t done;                 /* 0/1 */
+    char    text[TODO_TEXT_MAX];   /* UTF-8；空串 = 该槽未填 */
+} todo_item_t;
 
 /* Init & NVS flush (must only flush NVS from internal-RAM main task!) */
 void alarm_memo_store_init(void);
@@ -74,9 +82,26 @@ bool memo_store_get(int index, memo_item_t *out);
 int  memo_store_add(const char *text, const char *date_mmdd, bool pinned, uint16_t *out_id);
 bool memo_store_toggle_done(int index, bool *out_done);
 bool memo_store_toggle_pin(int index, bool *out_pinned);
+bool memo_store_update(int index, const char *text);
 bool memo_store_delete(int index);
 int  memo_store_clear_done(void);
 int  memo_store_find_by_id(uint16_t id);
+/* 按给定 id 顺序重排本地备忘；未列入的条目排到末尾。ids 可为 NULL（n=0 时不改）。 */
+bool memo_store_reorder(const uint16_t *ids, int n);
+
+/* ---- Todo 快照（moink /api/todo 兼容层；APK 日历同步的设备端落点） ---- */
+int       todo_store_count(void);                 /* 非空条数 0..TODO_MAX_COUNT */
+bool      todo_store_get(int index, todo_item_t *out);
+bool      todo_store_is_empty(void);
+uint32_t  todo_store_generation(void);
+/* 覆盖式写入：items 可为 NULL（清空）；n 越界自动截断；文本按 UTF-8 边界截到 47 字节。 */
+void      todo_store_replace(const todo_item_t *items, int n);
+/* 单条操作（网页备忘录回写）；index 为物理槽位 0..TODO_MAX_COUNT-1。 */
+bool      todo_store_set_done(int index, bool done);
+bool      todo_store_update(int index, const char *text);
+bool      todo_store_delete(int index);
+/* 按给定物理槽位顺序重排 todo 快照；未列入的条目保持原相对顺序排在末尾。 */
+bool      todo_store_reorder(const int *slots, int n);
 
 /* ---- Xiaozhi MCP handlers (thread-safe, PSRAM-stack safe) ---- */
 bool alarm_control_mcp(const char *action, int id, int hour, int minute,

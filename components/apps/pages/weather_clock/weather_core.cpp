@@ -18,7 +18,7 @@ Page next_page(Page p, int delta) {
     return static_cast<Page>(((static_cast<int>(p) + delta) % n + n) % n);
 }
 const char *page_name(Page p) {
-    static const char *names[] = {"天气时钟","星期图像","天气看板","温湿时钟","日历","温湿历史","聚合时钟"};
+    static const char *names[] = {"天气时钟","星期图像","天气看板","温湿时钟","日历","温湿历史","聚合时钟","日程"};
     return names[static_cast<int>(p) % static_cast<int>(Page::Count)];
 }
 const char *condition(int c) {
@@ -36,11 +36,11 @@ const char *condition(int c) {
 namespace {
 struct Json {
     const char *s;
-    jsmntok_t tokens[320]{};
+    jsmntok_t tokens[512]{};
     int count{};
     explicit Json(const char *data, size_t len) : s(data) {
         jsmn_parser p; jsmn_init(&p);
-        count = jsmn_parse(&p, data, len, tokens, 320);
+        count = jsmn_parse(&p, data, len, tokens, 512);
         if (count <= 0 || tokens[0].type != JSMN_OBJECT) { count=0; return; }
         for (size_t i=tokens[0].end; i<len; ++i)
             if (data[i]!=' ' && data[i]!='\n' && data[i]!='\r' && data[i]!='\t') count=0;
@@ -134,6 +134,22 @@ bool parse_weather(const char *json,size_t length,Weather &out) {
             !j.str(j.item(j.field(d,"sunset"),i),sunset,sizeof(sunset)) || std::strlen(sunset)!=16) return false;
         std::memcpy(day.sunrise,sunrise+11,6); std::memcpy(day.sunset,sunset+11,6);
         day.code=int(code); ++w.days;
+    }
+    /* 日预报不含湿度: 从小时预报里取当天正午(12:00)湿度兜底, 填到对应 Day。 */
+    int hourly=j.field(0,"hourly");
+    int htime=j.field(hourly,"time"), hhum=j.field(hourly,"relative_humidity_2m");
+    if (htime>=0 && hhum>=0) {
+        for (int i=0; i<w.days; ++i) {
+            for (int k=0; k<24*7; ++k) {
+                int tk=j.item(htime,k); if (tk<0) break;
+                char ht[24]; if (!j.str(tk,ht,sizeof(ht))) break;
+                if (std::strncmp(ht,w.daily[i].date,10)==0 && ht[11]=='1' && ht[12]=='2') {
+                    float h=0;
+                    if (j.num(j.item(hhum,k),h,0,100)) w.daily[i].humidity=h;
+                    break;
+                }
+            }
+        }
     }
     if (!w.days) return false;
     w.valid=true; out=w; return true;

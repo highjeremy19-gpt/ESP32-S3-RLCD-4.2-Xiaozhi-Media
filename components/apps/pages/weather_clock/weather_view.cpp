@@ -14,6 +14,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#ifdef ESP_PLATFORM
+#include "alarm_memo_store.h"
+#include "wifi_manager.h"
+#endif
 
 namespace weather_clock {
 namespace {
@@ -348,6 +353,167 @@ void aggregate_page(const Painter &p,const Model &m) {
     value(s,sizeof(s),m.sensor_valid,m.temperature," C",1);p.center(297,220,s,24,false);
     value(s,sizeof(s),m.sensor_valid,m.humidity,"%",0);p.center(297,258,s,24,false);
 }
+/* 日程模式：左上日期 + 中间竖排城市 + 右上天气表 + 中部待办 + 底部周历 + 左下 IP 后两段。 */
+void schedule_page(const Painter &p,const Model &m) {
+    char s[48];
+    // ---- 左上：月份 / 大日期 / 星期 ----
+    const char *wd[]={"日","一","二","三","四","五","六"};
+    if(m.time_valid) {
+        std::snprintf(s,sizeof(s),"%d月",m.local.tm_mon+1);
+        p.text(8,4,s,20,true);
+        char day[4];std::snprintf(day,sizeof(day),"%d",m.local.tm_mday);
+        p.number(8,22,80,56,day,kClock70Font);
+        std::snprintf(s,sizeof(s),"周%s",wd[m.local.tm_wday]);
+        p.text(96,36,s,20,true);
+    } else {
+        p.text(8,4,"--月",20,true);
+        p.number(8,22,80,56,"--",kClock70Font);
+        p.text(96,36,"周--",20,true);
+    }
+    // ---- 中间空白：城市竖排（取前两个字） ----
+    const char *city=m.city;
+    char c1[8]{},c2[8]{};
+    int n=Painter::step(city);
+    if(n>0 && n<8){for(int k=0;k<n;++k)c1[k]=city[k];c1[n]='\0';city+=n;}
+    n=Painter::step(city);
+    if(n>0 && n<8){for(int k=0;k<n;++k)c2[k]=city[k];c2[n]='\0';}
+    if(c1[0])p.center(172,18,c1,16,true);
+    if(c2[0])p.center(172,42,c2,16,true);
+
+    // ---- 右上：今 / 明 / 室内 三行天气表 ----
+    p.text(248,4,"温度",16,true);p.text(306,4,"天气",16,true);p.text(356,4,"湿度",16,true);
+    auto row=[&](int y,const char *label,bool valid,const Day &d,float hum,bool have_hum,bool indoor) {
+        p.text(208,y,label,16,true);
+        char buf[24];
+        if(indoor) {
+            value(buf,sizeof(buf),m.sensor_valid,m.temperature,"",1);p.text(248,y,buf,16,true);
+            p.text(306,y,"",16,true);
+            if(m.sensor_valid){std::snprintf(buf,sizeof(buf),"%.0f%%",m.humidity);p.text(356,y,buf,16,true);}
+            else p.text(356,y,"--%",16,true);
+        } else if(valid) {
+            std::snprintf(buf,sizeof(buf),"%.0f~%.0f",d.low,d.high);p.text(248,y,buf,16,true);
+            p.text(306,y,condition(d.code),16,true);
+            if(have_hum){std::snprintf(buf,sizeof(buf),"%.0f%%",hum);p.text(356,y,buf,16,true);}
+            else p.text(356,y,"--%",16,true);
+        } else {
+            p.text(248,y,"--~--",16,true);p.text(306,y,"--",16,true);p.text(356,y,"--%",16,true);
+        }
+    };
+    bool today=m.weather.valid && m.weather.days>0;
+    bool tomorrow=m.weather.valid && m.weather.days>1;
+    row(24,"今",today,m.weather.daily[0],m.weather.humidity,true,false);
+    row(46,"明",tomorrow,m.weather.daily[1],m.weather.daily[1].humidity,tomorrow && m.weather.daily[1].humidity>=0,false);
+    row(68,"室内",false,m.weather.daily[0],0,false,true);
+    p.line(0,92,399,92,true);
+
+    // ---- 中部：今天要做（APK 日程在前、本地备忘在后；完成项保留并画删除线，置顶项带 *；天气-待办应用每页 5 条可翻页） ----
+    const int page_rows=5;
+#ifdef ESP_PLATFORM
+    todo_item_t todos[TODO_MAX_COUNT]{};
+    int todo_raw=0;
+    for(int i=0;i<TODO_MAX_COUNT;i++) {
+        todo_item_t t{};
+        if(todo_store_get(i,&t)) todos[todo_raw++]=t;
+    }
+    memo_item_t items[MEMO_MAX_COUNT]{};
+    int raw=0;
+    for(int i=0;i<MEMO_MAX_COUNT && raw<MEMO_MAX_COUNT;i++) {
+        memo_item_t it{};
+        if(memo_store_get(i,&it)) items[raw++]=it;
+    }
+    int total=todo_raw+raw,pending=0;
+    for(int i=0;i<todo_raw;i++) if(!todos[i].done) pending++;
+    for(int i=0;i<raw;i++) if(!items[i].done) pending++;
+#else
+    int total=0,pending=0;
+#endif
+    int pages=(total+page_rows-1)/page_rows;
+    if(pages<1) pages=1;
+    int page=m.todo_standalone ? m.todo_page : 0;
+    if(page<0) page=0;
+    if(page>=pages) page=pages-1;
+    p.text(8,96,"今天要做",16,true);
+    std::snprintf(s,sizeof(s),"%d/%d",pending,total);
+    p.text(74,96,s,16,true);
+    if(m.todo_standalone && pages>1) {
+        std::snprintf(s,sizeof(s),"第%d/%d页",page+1,pages);
+        p.text(392-p.text_width(s,16),96,s,16,true);
+    }
+#ifdef ESP_PLATFORM
+    if(total==0) {
+        p.center(200,150,"暂无待办",16,true);
+    } else {
+        int start=page*page_rows,y=116,drawn=0;
+        for(int idx=start;idx<total && drawn<page_rows;++idx) {
+            char line[MEMO_TEXT_MAX+8]{};
+            bool done=false;
+            if(idx<todo_raw) {
+                const todo_item_t &it=todos[idx];
+                std::snprintf(line,sizeof(line),"%s",it.text);
+                done=it.done!=0;
+            } else {
+                const memo_item_t &it=items[idx-todo_raw];
+                std::snprintf(line,sizeof(line),"%s%s",it.pinned?"* ":"",it.text);
+                done=it.done!=0;
+            }
+            /* 复选框：未完成空心，完成涂黑 */
+            p.rect(8,y+3,8,1,true);p.rect(8,y+10,8,1,true);
+            p.rect(8,y+3,1,8,true);p.rect(15,y+3,1,8,true);
+            if(done) p.rect(11,y+6,3,3,true);
+            p.text(22,y,line,16,true,376);
+            if(done) {
+                int tw=p.text_width(line,16);
+                if(tw>376) tw=376;
+                if(tw>0) p.line(22,y+10,22+tw,y+10,true);
+            }
+            y+=21;drawn++;
+        }
+    }
+#endif
+    p.line(0,220,399,220,true);
+
+    // ---- 底部：一周日历 ----
+    const char *wk[]={"一","二","三","四","五","六","日"};
+    int wday=m.time_valid?m.local.tm_wday:0;
+    int monday=wday==0?-6:1-wday;
+    float colw=400.f/7;
+    for(int i=0;i<7;i++) {
+        tm d=m.local;d.tm_mday+=monday+i;std::mktime(&d);
+        bool today=m.time_valid && d.tm_year==m.local.tm_year && d.tm_mon==m.local.tm_mon && d.tm_mday==m.local.tm_mday;
+        bool weekend=i>=5;
+        float cx=colw*(i+0.5f);
+        char dd[4];std::snprintf(dd,sizeof(dd),"%d",d.tm_mday);
+        if(today) {
+            p.rect(int(cx-13),224,26,44,true);
+            p.center(int(cx),226,wk[i],16,false);
+            p.center(int(cx),244,dd,22,false);
+        } else {
+            if(weekend){p.rect(int(cx-11),224,22,22,true);p.center(int(cx),226,wk[i],16,false);}
+            else p.center(int(cx),226,wk[i],16,true);
+            p.center(int(cx),244,dd,22,true);
+        }
+    }
+    p.line(0,272,399,272,true);
+
+    // ---- 底部：IP 后两段 / 退出提示 / 更新时间 ----
+    char tail[16]="--";
+#ifdef ESP_PLATFORM
+    char ip[32]{};
+    if(wifi_manager_get_ip(ip,sizeof(ip))||wifi_manager_ap_get_ip(ip,sizeof(ip))) {
+        char *dot1=std::strrchr(ip,'.');
+        if(dot1){*dot1='\0';char *dot2=std::strrchr(ip,'.');if(dot2&&dot2>ip)std::snprintf(tail,sizeof(tail),"%s.%s",dot2+1,dot1+1);}
+    }
+#endif
+    p.text(8,280,tail,12,true);
+    if(m.todo_standalone && pages>1) p.center(200,280,"左右翻页 长按BOOT退出",12,true);
+    else p.center(200,280,"长按BOOT退出",12,true);
+    char up[24]="更新 --";
+    if(m.weather_at>0) {
+        tm al{};localtime_r((const time_t*)&m.weather_at,&al);
+        std::snprintf(up,sizeof(up),"更新 %02d:%02d",al.tm_hour,al.tm_min);
+    }
+    p.text(392-p.text_width(up,12),280,up,12,true);
+}
 void xiaozhi_header(const Painter &p,const XiaozhiScreen &m) {
     static const char *const kWeekdays[7]={"周日","周一","周二","周三","周四","周五","周六"};
     p.text(14,7,"小智AI",16,true);
@@ -578,7 +744,8 @@ void render_weather_icon(const Canvas &canvas,int x,int y,int size,int code) {
 }
 
 void render(const Canvas &canvas,const Model &model) {
-    Painter p{canvas};p.rect(0,0,400,300,false);header(p,model);
+    Painter p{canvas};p.rect(0,0,400,300,false);
+    if(model.page!=Page::Schedule)header(p,model);
     switch(model.page) {
         case Page::Weather:weather_page(p,model);break;
         case Page::Gallery:gallery_page(p,model);break;
@@ -587,6 +754,7 @@ void render(const Canvas &canvas,const Model &model) {
         case Page::Calendar:calendar_page(p,model);break;
         case Page::History:history_page(p,model);break;
         case Page::Aggregate:aggregate_page(p,model);break;
+        case Page::Schedule:schedule_page(p,model);break;
         default:break;
     }
 }

@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<title>墨水屏</title>
+<style>
+  :root{--ink:#111;--line:#ddd;--bg:#f6f5f1;--card:#fff;--dim:#888;--acc:#1f6feb;--ok:#15803d;--warn:#b45309;--done:#999}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif;padding:12px 12px 40px}
+  h1{font-size:20px;margin:8px 0 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+  .card h2{font-size:15px;margin:0 0 8px;color:#555;font-weight:600}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}
+  .row b{font-weight:600}
+  .seg{display:flex;border:1px solid #bbb;border-radius:10px;overflow:hidden}
+  .seg button{flex:1;border:0;background:var(--card);font:inherit;padding:10px;color:#333}
+  .seg button.on{background:#111;color:#fff}
+  .hint{font-size:13px;color:var(--dim);margin-top:8px}
+  .sub{font-size:13px;color:var(--dim);margin:10px 0 4px}
+  input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid #bbb;border-radius:10px;margin-bottom:8px;background:#fff}
+  button.act{width:100%;font:inherit;padding:11px;border:0;border-radius:10px;background:var(--acc);color:#fff}
+  button.sec{background:var(--card);color:#333;border:1px solid #bbb}
+  .aps{margin:4px 0 8px}
+  .ap{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;display:flex;justify-content:space-between}
+  .ap:active{background:#eee}
+  .ap small{color:var(--dim)}
+  .chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:15px}
+  .chk input{width:auto;margin:0}
+  .nav{display:flex;gap:8px}
+  .nav a{flex:1;text-align:center;text-decoration:none;color:var(--ink);border:1px solid #c7d6f0;background:#f4f6fb;border-radius:10px;padding:10px 4px;font-size:14px}
+  .split{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+  .remote-left{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+  .favbox{border-left:1px dashed var(--line);padding-left:16px}
+  @media (max-width:560px){.split{grid-template-columns:1fr}.favbox{border-left:0;padding-left:0}}
+  /* 宽屏：远程按键在左，备忘录在右（利用原来的空白），窄屏仍纵向堆叠（备忘录在上） */
+  @media (min-width:900px){
+    .top2{display:grid;grid-template-columns:minmax(0,470px) minmax(0,1fr);gap:12px;align-items:start}
+    .top2>#remote{grid-column:1;grid-row:1;margin-bottom:0}
+    .top2>#memo{grid-column:2;grid-row:1;margin-bottom:0}
+    #memo ul.memo{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px 8px}
+    #memo ul.memo li{margin-bottom:0}
+  }
+  .pad{display:grid;grid-template-columns:repeat(3,52px);gap:6px}
+  .pad button{font:inherit;padding:11px 0;border:1px solid #bbb;border-radius:10px;background:var(--card);color:#333;text-align:center}
+  .pad button:active{background:#111;color:#fff}
+  .pad button.tgl{font-size:12px}
+  .pad button.tgl.on{background:#111;color:#fff;border-color:#111}
+  .preview canvas{width:200px;height:150px;display:block;border:1px solid var(--line);border-radius:8px;background:#fff;image-rendering:pixelated}
+  .vol-row{display:flex;align-items:center;gap:10px;margin:10px 0 8px}
+  .vol-row span{flex:none}
+  .vol-row input{flex:0 1 150px;width:auto;margin:0;padding:0}
+  .vol-row b{flex:none;min-width:44px}
+  .grow{display:flex;gap:8px;align-items:flex-start;margin:10px 0 2px}
+  .glab{width:52px;flex:none;color:var(--dim);font-size:13px;padding:7px 0}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+  .chip{display:flex;align-items:center;gap:4px;border:1px solid #c7d6f0;background:#f4f6fb;border-radius:8px;padding:5px 6px 5px 10px;font-size:14px}
+  .chip .nm{border:0;background:none;font:inherit;color:var(--ink);padding:0}
+  .chip .star{border:0;background:none;color:var(--acc);font-size:14px;padding:0 2px;cursor:pointer}
+  .chip.off{background:#f7f7f5;border-color:#e5e5e0}
+  .chip.off .nm{color:#aaa}
+  /* 内嵌备忘录（紧凑排布） */
+  .memo-tools{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-bottom:6px}
+  .memo-tools small{color:var(--dim);font-size:12px;margin-right:auto}
+  .memo-tools button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:4px 10px;font:inherit;font-size:13px;color:var(--done)}
+  .memo-tools button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+  ul.memo{list-style:none;margin:0;padding:0}
+  ul.memo li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin-bottom:6px;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  ul.memo li.done .txt{text-decoration:line-through;color:var(--done)}
+  ul.memo li.dragging{opacity:.55;border-color:var(--acc);box-shadow:0 6px 16px rgba(0,0,0,.18);position:relative;z-index:5;touch-action:none}
+  .grip{flex:none;display:flex;align-items:center;justify-content:center;width:22px;height:24px;color:#999;background:#f3f2ed;border-radius:5px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .grip svg{display:block;fill:currentColor;pointer-events:none}
+  ul.memo li.dragging .grip{cursor:grabbing}
+  .memo-hint{color:var(--dim);font-size:11px;margin:-2px 0 6px}
+  .mbox{width:20px;height:20px;flex:none;border:2px solid #555;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:12px}
+  li.done .mbox{background:#111;border-color:#111;color:#fff}
+  .txt{flex:1;min-width:0;word-break:break-all}
+  .txt small{display:inline-block;margin-left:6px;color:var(--done);font-size:11px}
+  .pin{flex:none;border:0;background:none;color:var(--done);font-size:13px;padding:0 4px}
+  .pin.on{color:var(--warn)}
+  .edt{flex:none;border:0;background:none;color:var(--acc);font-size:13px;padding:0 4px}
+  .del{flex:none;border:0;background:none;color:#c00;font-size:13px;padding:0 2px}
+  .memo-add{display:flex;gap:8px;margin-top:6px}
+  .memo-add input{flex:1;margin:0;padding:8px 10px}
+  .memo-add button{flex:none;border:0;border-radius:8px;background:var(--acc);color:#fff;font:inherit;padding:0 14px}
+  .empty{text-align:center;color:var(--done);padding:20px 0;font-size:14px}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw}
+  #toast.show{opacity:1}
+  a{color:var(--acc)}
+</style>
+</head>
+<body>
+<h1>墨水屏</h1>
+
+<div class="card nav">
+  <a href="/pad/">网页手柄</a>
+  <a href="#remote">远程按键</a>
+  <a href="#apps">应用列表</a>
+</div>
+
+<div class="top2">
+<div class="card" id="memo">
+  <h2>备忘录</h2>
+  <div class="memo-tools">
+    <small id="memoCount"></small>
+    <button id="memoClearDone" type="button">清空已完成</button>
+    <button id="memoRefresh" class="primary" type="button">立即同步</button>
+  </div>
+  <div class="memo-hint">按住左侧六点手柄或长按条目拖动排序（日程同步与本地备忘各自排序）</div>
+  <ul class="memo" id="memoList"></ul>
+  <div class="empty" id="memoEmpty" hidden>还没有备忘录，在下面输入一条吧</div>
+  <form class="memo-add" id="memoForm" autocomplete="off">
+    <input id="memoText" maxlength="127" placeholder="写点什么…" enterkeyhint="done">
+    <button type="submit">添加</button>
+  </form>
+</div>
+
+<div class="card" id="remote">
+  <h2>远程按键</h2>
+  <div class="split">
+    <div class="remote-left">
+      <div class="pad">
+        <button type="button" data-k="up">▲</button>
+        <button type="button" data-k="home">主页</button>
+        <button type="button" data-k="down">▼</button>
+        <button type="button" data-k="left">◀</button>
+        <button type="button" data-k="confirm">确认</button>
+        <button type="button" data-k="right">▶</button>
+        <button type="button" id="btnFrame" class="tgl">画面 开</button>
+        <button type="button" data-k="back">返回</button>
+      </div>
+      <div class="preview" id="preview"><canvas id="screen" width="400" height="300"></canvas></div>
+    </div>
+    <div class="favbox">
+      <h2>收藏</h2>
+      <div class="chips" id="favs"></div>
+    </div>
+  </div>
+  <div class="hint">按键直接作用到墨水屏当前界面，和按设备实体键一样；「画面 开」控制预览，可关掉省资源。</div>
+</div>
+</div>
+
+<div class="card" id="apps">
+  <h2>应用列表</h2>
+  <div class="aps" id="appList"></div>
+</div>
+
+<div class="card">
+  <h2>当前状态</h2>
+  <div class="row"><span>工作模式</span><b id="stMode">-</b></div>
+  <div class="row"><span>设备热点</span><b id="stAp">-</b></div>
+  <div class="row"><span>路由器</span><b id="stSta">-</b></div>
+  <div class="row"><span>访问地址</span><b id="stIp">-</b></div>
+</div>
+
+<div class="card">
+  <h2>工作模式</h2>
+  <div class="seg">
+    <button type="button" id="btnAp">热点模式</button>
+    <button type="button" id="btnSta">路由器模式</button>
+  </div>
+  <div class="hint" id="modeHint"></div>
+</div>
+
+<div class="card">
+  <h2>连接路由器（Wi-Fi）</h2>
+  <div class="aps" id="aps"></div>
+  <input id="ssid" maxlength="32" placeholder="Wi-Fi 名称" autocomplete="off">
+  <input id="pass" type="password" maxlength="64" placeholder="Wi-Fi 密码（开放网络留空）" autocomplete="off">
+  <button class="act" id="btnConnect" type="button">连接</button>
+  <button class="act sec" id="btnScan" type="button" style="margin-top:8px">扫描附近的 Wi-Fi</button>
+  <div class="hint" id="connHint"></div>
+</div>
+
+<div class="card">
+  <h2>系统设置</h2>
+  <div class="sub">天气城市</div>
+  <div class="row"><span>当前城市</span><b id="stCity">-</b></div>
+  <input id="city" maxlength="32" placeholder="城市名，如 北京市 / 佛山市（重名时写 朝阳市,辽宁）" autocomplete="off">
+  <div class="sub">屏保与电源</div>
+  <div class="row"><span>壁纸时间（无操作进屏保）</span></div>
+  <select id="sleepMin"></select>
+  <div class="row"><span>关机时间（屏保后自动关机）</span></div>
+  <select id="shutMin"></select>
+  <label class="chk"><input type="checkbox" id="eco"> 省电模式（打开后时长先按 1 分钟 / 3 分钟，可再手动改）</label>
+  <label class="chk"><input type="checkbox" id="touchWake"> 触摸唤醒屏保</label>
+  <div class="vol-row"><span>音量</span><input type="range" id="vol" min="0" max="100" step="1"><b id="volVal">-</b></div>
+  <label class="chk"><input type="checkbox" id="muted"> 静音</label>
+  <button class="act" id="btnSettings" type="button" style="margin-top:8px">保存设置</button>
+  <div class="hint" id="settingsHint">城市设置需要联网后才会生效。</div>
+</div>
+
+<div id="toast"></div>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var toastEl=$('toast'),tm;
+  function toast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(tm);tm=setTimeout(function(){toastEl.classList.remove('show')},1800);}
+  function post(payload,path){
+    return fetch(path||'/wifi/api/mode',{method:'POST',headers:{'Content-Type':'application/json','X-Wifi-Request':'1'},body:JSON.stringify(payload)})
+      .then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw new Error(j.err||('HTTP '+r.status));return j;});});
+  }
+
+  // ---------------- 备忘录（内嵌，接口在 /memo/） ----------------
+  var memoList=$('memoList'),memoEmpty=$('memoEmpty'),memoCount=$('memoCount'),curItems=[];
+  function memoPost(payload){
+    return fetch('/memo/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Memo-Request':'1'},body:JSON.stringify(payload)})
+      .then(function(r){return r.json().then(function(j){if(!r.ok||!j.ok)throw new Error(j.err||('HTTP '+r.status));return j;});});
+  }
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function memoRender(j){
+    curItems=j.items||[];
+    memoList.innerHTML=curItems.map(function(m){
+      var sub=m.src==='todo'?'<small>日程同步</small>':(m.date?'<small>'+esc(m.date)+(m.pinned?' · 置顶':'')+'</small>':'');
+      var pinBtn=m.src==='todo'?'':'<button class="pin'+(m.pinned?' on':'')+'" type="button" data-act="toggle_pin">'+(m.pinned?'★':'☆')+'</button>';
+      var grip='<span class="grip" data-grip title="按住拖动排序"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.6"/><circle cx="7.5" cy="3" r="1.6"/><circle cx="2.5" cy="8" r="1.6"/><circle cx="7.5" cy="8" r="1.6"/><circle cx="2.5" cy="13" r="1.6"/><circle cx="7.5" cy="13" r="1.6"/></svg></span>';
+      return '<li data-id="'+m.id+'" data-src="'+m.src+'"'+(m.done?' class="done"':'')+'>'+
+        grip+
+        '<div class="mbox" data-act="toggle_done"></div>'+
+        '<div class="txt">'+esc(m.text)+sub+'</div>'+
+        pinBtn+
+        '<button class="edt" type="button" data-act="edit">编辑</button>'+
+        '<button class="del" type="button" data-act="delete">删除</button></li>';
+    }).join('');
+    memoEmpty.hidden=curItems.length>0;
+    var pending=curItems.filter(function(m){return !m.done}).length;
+    memoCount.textContent=curItems.length? (pending+' 待办 / '+curItems.length+' 条（最多 '+j.max+'）') : '';
+  }
+  function memoLoad(){return fetch('/memo/api/list',{cache:'no-store'}).then(function(r){return r.json()}).then(memoRender).catch(function(err){toast('备忘录连接失败，请稍后重试');throw err;});}
+  function memoTextMax(e){return e.message==='full'?'备忘录已满，请先删除或完成一些':e.message==='empty'?'内容不能为空':'保存失败：'+e.message;}
+  $('memoForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var t=$('memoText'),text=t.value.trim();
+    if(!text)return;
+    t.value='';t.blur();
+    memoPost({action:'add',text:text}).then(function(j){memoRender(j);toast('已保存');}).catch(function(err){toast(memoTextMax(err));});
+  });
+  var suppressClick=false;
+  memoList.addEventListener('click',function(e){
+    if(suppressClick){suppressClick=false;return;}
+    var b=e.target.closest('[data-act]');if(!b)return;
+    var li=b.closest('li'),id=parseInt(li.dataset.id,10);
+    var cur=curItems.find(function(m){return m.id===id});
+    var base=cur?{src:cur.src,slot:cur.slot}:{};
+    if(b.dataset.act==='edit'){
+      var t=prompt('编辑备忘录',cur?cur.text:'');
+      if(t===null)return; t=t.trim();
+      if(!t){toast('内容不能为空');return;}
+      memoPost(Object.assign(base,{action:'edit',id:id,text:t})).then(function(j){memoRender(j);toast('已保存');}).catch(function(err){toast('保存失败：'+err.message)});
+      return;
+    }
+    memoPost(Object.assign(base,{action:b.dataset.act,id:id})).then(function(j){memoRender(j);toast('已更新');}).catch(function(err){toast('操作失败：'+err.message)});
+  });
+  /* 拖拽排序：日程同步条目和本地备忘都能拖（鼠标按住即拖；触摸长按约 0.3 秒后拖，或按住六点手柄直接拖）。
+     拖动只在各自分组内生效：日程同步条目排在前面，本地备忘排在后面，互不穿越。 */
+  var LONG_PRESS_MS=300,TOUCH_SLOP=8,MOUSE_SLOP=4;
+  var pressLi=null,pressId=null,pressX=0,pressY=0,pressTouch=false,pressGrip=false,longTimer=null,
+      dragLi=null,dragX=0,dragY=0,dragMoved=false,autoDir=0,autoTimer=null;
+  function dragBegin(){
+    if(!pressLi||dragLi)return;
+    clearTimeout(longTimer);longTimer=null;
+    dragLi=pressLi;dragX=pressX;dragY=pressY;dragMoved=false;
+    dragLi.classList.add('dragging');
+    try{dragLi.setPointerCapture(pressId);}catch(_){}
+    if(pressTouch&&navigator.vibrate){try{navigator.vibrate(8);}catch(_){}}
+  }
+  function dragPlace(){
+    if(!dragLi)return;
+    var lis=[].slice.call(memoList.querySelectorAll('li'));
+    var isTodo=dragLi.dataset.src==='todo';
+    /* 宽屏下列表是双列网格：同一行有多个条目时按“阅读顺序”（先上下、再左右）判定落点 */
+    var multiCol=false;
+    for(var q=1;q<lis.length;q++){
+      var ra=lis[q-1].getBoundingClientRect(),rb=lis[q].getBoundingClientRect();
+      if(Math.abs(ra.top-rb.top)<4){multiCol=true;break;}
+    }
+    var placed=false;
+    for(var i=0;i<lis.length;i++){
+      var el=lis[i];
+      if(el===dragLi)continue;
+      var elTodo=el.dataset.src==='todo';
+      /* 不跨分组：日程同步条目不能排到本地备忘后面，本地备忘也不能插到日程同步条目前面 */
+      if(isTodo&&!elTodo)break;
+      if(!isTodo&&elTodo)continue;
+      var r=el.getBoundingClientRect();
+      var before;
+      if(multiCol){
+        before=(dragY<r.top)||(dragY<=r.bottom&&dragX<r.left+r.width/2);
+      }else{
+        before=dragY<r.top+r.height/2;
+      }
+      if(before){memoList.insertBefore(dragLi,el);placed=true;break;}
+    }
+    if(!placed){
+      if(isTodo){
+        /* 日程同步组放到末尾：插在第一个本地备忘前面（没有本地备忘就放最后） */
+        var firstMemo=null;
+        for(var k=0;k<lis.length;k++){if(lis[k]!==dragLi&&lis[k].dataset.src!=='todo'){firstMemo=lis[k];break;}}
+        if(firstMemo)memoList.insertBefore(dragLi,firstMemo);else memoList.appendChild(dragLi);
+      }else{
+        memoList.appendChild(dragLi);
+      }
+    }
+  }
+  function dragAuto(){
+    var h=window.innerHeight,dir=0;
+    if(dragLi){
+      if(dragY<h*0.18&&window.scrollY>0)dir=-1;
+      else if(dragY>h*0.82&&window.scrollY+h<document.documentElement.scrollHeight)dir=1;
+    }
+    autoDir=dir;
+    if(dir&&!autoTimer){
+      autoTimer=setInterval(function(){
+        if(!dragLi||!autoDir){clearInterval(autoTimer);autoTimer=null;return;}
+        window.scrollBy(0,autoDir*10);
+        dragPlace();
+      },50);
+    }else if(!dir&&autoTimer){clearInterval(autoTimer);autoTimer=null;}
+  }
+  function dragEnd(e){
+    if(e&&pressId!==null&&e.pointerId!==pressId)return;
+    clearTimeout(longTimer);longTimer=null;
+    if(autoTimer){clearInterval(autoTimer);autoTimer=null;}
+    autoDir=0;
+    if(dragLi){
+      var li=dragLi;dragLi=null;
+      li.classList.remove('dragging');
+      if(dragMoved){
+        suppressClick=true;
+        setTimeout(function(){suppressClick=false;},350);
+        var allLis=[].slice.call(memoList.querySelectorAll('li'));
+        var ids=allLis.filter(function(x){return x.dataset.src!=='todo';}).map(function(x){return parseInt(x.dataset.id,10);});
+        var todoIds=allLis.filter(function(x){return x.dataset.src==='todo';}).map(function(x){return parseInt(x.dataset.id,10);});
+        memoPost({action:'reorder',ids:ids,todo_ids:todoIds}).then(function(j){memoRender(j);toast('顺序已保存');}).catch(function(){toast('排序保存失败');memoLoad();});
+      }
+    }
+    pressLi=null;pressId=null;pressTouch=false;pressGrip=false;
+  }
+  memoList.addEventListener('pointerdown',function(e){
+    if(dragLi)return;
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    var li=e.target.closest('li');
+    if(!li)return;
+    if(e.target.closest('button,a,input,textarea,[data-act]'))return;
+    pressLi=li;pressId=e.pointerId;pressX=e.clientX;pressY=e.clientY;
+    pressTouch=(e.pointerType!=='mouse');
+    pressGrip=!!e.target.closest('[data-grip]');
+    if(pressTouch&&!pressGrip){
+      longTimer=setTimeout(dragBegin,LONG_PRESS_MS);
+    }
+  });
+  memoList.addEventListener('pointermove',function(e){
+    if(!pressLi||e.pointerId!==pressId)return;
+    var dy=e.clientY-pressY,dx=e.clientX-pressX;
+    if(!dragLi){
+      var slop=pressTouch?TOUCH_SLOP:MOUSE_SLOP;
+      if(Math.abs(dx)<=slop&&Math.abs(dy)<=slop)return;
+      if(pressTouch&&!pressGrip){
+        clearTimeout(longTimer);longTimer=null;pressLi=null;pressId=null;pressTouch=false;pressGrip=false;
+        return;
+      }
+      dragBegin();
+    }
+    dragX=e.clientX;dragY=e.clientY;
+    if(!dragMoved){
+      if(Math.abs(dragY-pressY)<4&&Math.abs(dragX-pressX)<4)return;
+      dragMoved=true;
+    }
+    dragPlace();dragAuto();
+  });
+  memoList.addEventListener('pointerup',dragEnd);
+  memoList.addEventListener('pointercancel',dragEnd);
+  memoList.addEventListener('contextmenu',function(e){if(pressLi||dragLi)e.preventDefault();});
+  document.addEventListener('touchmove',function(e){if(dragLi)e.preventDefault();},{passive:false});
+  $('memoRefresh').addEventListener('click',function(){memoLoad().then(function(){toast('已同步');});});
+  $('memoClearDone').addEventListener('click',function(){
+    memoPost({action:'clear_done'}).then(function(j){memoRender(j);toast('已更新');}).catch(function(err){toast('操作失败：'+err.message)});
+  });
+
+  // ---------------- 主页状态 / 模式 / 配网 / 设置 ----------------
+  var st=null;
+  function render(j){
+    st=j;
+    $('stMode').textContent=j.ap_mode?'热点模式':'路由器模式';
+    $('stAp').textContent=j.ap_on?('已开启 '+j.ap_ssid):'已关闭';
+    $('stSta').textContent=j.connected?('已连接 '+j.ssid):(j.connecting?'正在连接…':'未连接'+(j.saved_ssid?('（已保存 '+j.saved_ssid+'）'):''));
+    $('stIp').textContent=j.connected?('http://'+j.ip+'/'):(j.ap_on?'http://'+(j.ap_ip||'8.8.8.8')+'/':'-');
+    $('stCity').textContent=j.city||'未设置';
+    if($('sleepMin').options.length)$('sleepMin').value=j.sleep_min;
+    if($('shutMin').options.length)$('shutMin').value=j.shut_min;
+    $('eco').checked=!!j.eco;
+    $('touchWake').checked=!!j.touch_wake;
+    if(typeof j.vol==='number'){$('vol').value=j.vol;$('volVal').textContent=j.muted?'静音':(j.vol+'%');}
+    $('muted').checked=!!j.muted;
+    $('btnAp').className=j.ap_mode?'on':'';
+    $('btnSta').className=j.ap_mode?'':'on';
+    $('modeHint').textContent=j.ap_mode
+      ?('手机连热点 '+j.ap_ssid+'（无密码），浏览器打开 http://'+(j.ap_ip||'8.8.8.8')+'/ 即可设置。')
+      :'设备只连路由器，不开热点。手机连同一个 Wi-Fi 后用上方地址访问。';
+  }
+  function load(){return fetch('/wifi/api/status',{cache:'no-store'}).then(function(r){return r.json()}).then(render).catch(function(){toast('连接失败');});}
+  $('btnAp').addEventListener('click',function(){
+    post({mode:'ap'}).then(function(j){render(j);toast('已切到热点模式');}).catch(function(e){toast('切换失败：'+e.message)});
+  });
+  $('btnSta').addEventListener('click',function(){
+    if(st&&!st.connected&&!st.saved_ssid){toast('请先连接一个 Wi-Fi，再切到路由器模式');return;}
+    if(!confirm('切换后设备热点关闭。如果手机现在连的是设备热点，请先让手机连回家里 Wi-Fi，再用页面显示的地址访问。确定切换？'))return;
+    post({mode:'sta'}).then(function(j){render(j);toast('已切到路由器模式');}).catch(function(e){toast('切换失败：'+e.message)});
+  });
+  $('btnScan').addEventListener('click',function(){
+    $('aps').textContent='扫描中…';
+    post({start:true},'/wifi/api/scan').then(function(j){
+      $('aps').innerHTML='';
+      if(!j.done){$('aps').textContent='扫描未完成，请重试';return;}
+      if(!j.aps.length){$('aps').textContent='附近没有扫到 Wi-Fi';return;}
+      j.aps.sort(function(a,b){return b.rssi-a.rssi}).forEach(function(a){
+        var el=document.createElement('div');el.className='ap';
+        var n=document.createElement('span');n.textContent=a.ssid;
+        var s=document.createElement('small');s.textContent=(a.enc?'🔒 ':'')+a.rssi+' dBm';
+        el.appendChild(n);el.appendChild(s);
+        el.addEventListener('click',function(){$('ssid').value=a.ssid;$('pass').focus();});
+        $('aps').appendChild(el);
+      });
+    }).catch(function(e){$('aps').textContent='扫描失败：'+e.message});
+  });
+  $('btnConnect').addEventListener('click',function(){
+    var ssid=$('ssid').value.trim(),pass=$('pass').value;
+    if(!ssid){toast('请填写 Wi-Fi 名称');return;}
+    $('btnConnect').disabled=true;$('connHint').textContent='正在连接 '+ssid+' …';
+    post({ssid:ssid,pass:pass},'/wifi/api/connect').then(function(){
+      var waited=0;
+      (function poll(){
+        return fetch('/wifi/api/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
+          render(j);waited+=800;
+          if(j.connected&&j.ssid===ssid){$('connHint').textContent='';toast('连接成功');$('btnConnect').disabled=false;return;}
+          if(waited<20000){return new Promise(function(res){setTimeout(res,800)}).then(poll);}
+          $('connHint').textContent='连接失败或超时，请检查密码后重试';$('btnConnect').disabled=false;
+        });
+      })().catch(function(){$('connHint').textContent='连接失败，请重试';$('btnConnect').disabled=false;});
+    }).catch(function(e){toast('提交失败：'+(e.message==='pass'?'密码至少 8 位':e.message));$('btnConnect').disabled=false;});
+  });
+  var sleepOpts=[[0,'不自动进入'],[1,'1 分钟'],[2,'2 分钟'],[3,'3 分钟'],[5,'5 分钟'],[10,'10 分钟'],[15,'15 分钟'],[20,'20 分钟'],[30,'30 分钟']];
+  var shutOpts=[[0,'不自动关机'],[1,'1 分钟'],[3,'3 分钟'],[5,'5 分钟'],[10,'10 分钟'],[20,'20 分钟'],[30,'30 分钟'],[60,'1 小时'],[120,'2 小时'],[180,'3 小时'],[360,'6 小时'],[720,'12 小时']];
+  function fillSel(el,opts){opts.forEach(function(o){var opt=document.createElement('option');opt.value=o[0];opt.textContent=o[1];el.appendChild(opt);});}
+  fillSel($('sleepMin'),sleepOpts);fillSel($('shutMin'),shutOpts);
+  $('btnSettings').addEventListener('click',function(){
+    var city=$('city').value.trim();
+    var payload={sleep_min:parseInt($('sleepMin').value,10),shut_min:parseInt($('shutMin').value,10),eco:$('eco').checked,touch_wake:$('touchWake').checked,vol:parseInt($('vol').value,10),muted:$('muted').checked};
+    $('settingsHint').textContent='保存中…';
+    var chain=Promise.resolve();
+    if(city) chain=post({city:city},'/wifi/api/city');
+    chain.then(function(){return post(payload,'/wifi/api/settings');})
+      .then(function(){$('settingsHint').textContent='';$('city').value='';toast('设置已保存');return load();})
+      .catch(function(e){$('settingsHint').textContent='保存失败：'+e.message;});
+  });
+  $('vol').addEventListener('input',function(){$('volVal').textContent=($('muted').checked?'静音':this.value+'%');});
+  $('vol').addEventListener('change',function(){post({vol:parseInt($('vol').value,10)},'/wifi/api/settings').then(load).catch(function(e){toast('音量设置失败：'+e.message);});});
+  $('muted').addEventListener('change',function(){post({muted:$('muted').checked},'/wifi/api/settings').then(load).catch(function(e){toast('静音设置失败：'+e.message);});});
+  document.querySelectorAll('.pad button').forEach(function(b){
+    if(!b.dataset.k)return;
+    b.addEventListener('click',function(){post({action:b.dataset.k},'/wifi/api/key').catch(function(){});});
+  });
+
+  // ---------------- 应用列表 / 收藏 ----------------
+  var catOrder=['网络','程序','学习','系统','游戏','运维','其他'];
+  function chipEl(a){
+    var chip=document.createElement('div');chip.className='chip'+(a.visible?'':' off');
+    var nm=document.createElement('button');nm.className='nm';nm.textContent=a.label;
+    nm.addEventListener('click',function(){post({id:a.id},'/wifi/api/open').then(function(){toast('已打开 '+a.label);}).catch(function(e){toast('打开失败：'+e.message);});});
+    var st=document.createElement('button');st.className='star';st.textContent=a.fav?'★':'☆';
+    st.addEventListener('click',function(){post({id:a.id,fav:!a.fav},'/wifi/api/fav').then(loadApps).catch(function(e){toast('收藏失败：'+e.message);});});
+    chip.appendChild(nm);chip.appendChild(st);
+    return chip;
+  }
+  function loadApps(){
+    return fetch('/wifi/api/apps',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
+      var favBox=$('favs'),appBox=$('appList');favBox.innerHTML='';appBox.innerHTML='';
+      var favs=[],groups={};
+      (j.apps||[]).forEach(function(a){
+        if(a.fav)favs.push(a);
+        var c=a.cat||'其他';
+        (groups[c]=groups[c]||[]).push(a);
+      });
+      if(!favs.length){var empty=document.createElement('span');empty.style.color='var(--dim)';empty.style.fontSize='13px';empty.textContent='暂无收藏，在下方列表点 ☆ 添加';favBox.appendChild(empty);}
+      favs.forEach(function(a){favBox.appendChild(chipEl(a));});
+      catOrder.forEach(function(c){
+        var list=groups[c];if(!list||!list.length)return;
+        var row=document.createElement('div');row.className='grow';
+        var lab=document.createElement('span');lab.className='glab';lab.textContent=c;
+        var chips=document.createElement('div');chips.className='chips';
+        list.forEach(function(a){chips.appendChild(chipEl(a));});
+        row.appendChild(lab);row.appendChild(chips);appBox.appendChild(row);
+      });
+    }).catch(function(){});
+  }
+
+  // ---------------- 实时画面 ----------------
+  var frameOn=false,frameTm=null,frameCtx=null,frameImg=null;
+  var frameBtn=$('btnFrame'),preview=$('preview'),screenCvs=$('screen');
+  function drawFrame(buf){
+    if(!frameCtx){frameCtx=screenCvs.getContext('2d');frameImg=frameCtx.createImageData(400,300);}
+    var d=frameImg.data,W=400,H=300,S=75;
+    for(var y=0;y<H;y++){var invY=H-1-y,ry=invY&3,iy=invY>>2;
+      for(var x=0;x<W;x++){var idx=(x>>1)*S+iy,bit=7-((ry<<1)|(x&1)),w=((buf[idx]>>bit)&1)===1,o=(y*W+x)*4;
+        d[o]=w?255:0;d[o+1]=w?255:0;d[o+2]=w?255:0;d[o+3]=255;}}
+    frameCtx.putImageData(frameImg,0,0);
+  }
+  function pollFrame(){
+    if(!frameOn)return;
+    fetch('/pad/frame',{cache:'no-store'}).then(function(r){if(r.ok)return r.arrayBuffer().then(function(b){drawFrame(new Uint8Array(b));});}).catch(function(){});
+    if(frameOn)frameTm=setTimeout(pollFrame,2000);
+  }
+  function setFrame(on){
+    frameOn=on;
+    preview.style.display=on?'block':'none';
+    frameBtn.classList.toggle('on',on);
+    frameBtn.textContent=on?'画面 开':'画面 关';
+    try{localStorage.setItem('ww_frame',on?'1':'0');}catch(e){}
+    if(on){if(!frameTm)pollFrame();}else{if(frameTm){clearTimeout(frameTm);frameTm=null;}}
+  }
+  frameBtn.addEventListener('click',function(){setFrame(!frameOn);});
+  try{setFrame(localStorage.getItem('ww_frame')!=='0');}catch(e){setFrame(true);}
+
+  document.addEventListener('visibilitychange',function(){if(!document.hidden){load();memoLoad();}});
+  load();
+  loadApps();
+  memoLoad();
+})();
+</script>
+</body>
+</html>
